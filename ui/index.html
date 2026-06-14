@@ -1,0 +1,888 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>G</title>
+
+  <!-- ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+       AVATAR FEATURE FLAG — single switch
+       ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+       window.G_AVATAR_ENABLED + window.G_DEBUG_AVATAR are
+       injected by shell.py at DocumentCreation BEFORE this HTML
+       parses. Python is the single source of truth. The inline
+       boot script below reads the flag and decides whether to
+       fetch+parse Three.js + three-vrm + talk-avatar.js. With the
+       flag OFF, those network fetches NEVER happen, no Three.js
+       objects are constructed, no WebGL context is created, no
+       requestAnimationFrame loop ever runs, no visibilitychange
+       listener registers.
+
+       TO RE-ENABLE:
+         1. Set  PROJECT_G_ENABLE_AVATAR=1  in .env (Python flag)
+         2. Restart G.
+
+       That's the ONE switch now. The Python flag drives both
+       sides via the DocumentCreation injection — no more
+       "two places to flip" / "in-sync or you have a half-on
+       avatar" pitfall.
+
+       Defensive default: if shell.py's inject ever fails (older
+       Qt build, etc.), window.G_AVATAR_ENABLED is undefined →
+       boot script treats that as falsy → safe.
+       ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ -->
+  <script>
+  (function () {
+    if (!window.G_AVATAR_ENABLED) {
+      // Avatar off — don't fetch Three.js / three-vrm / talk-avatar.js.
+      // app.js's `if (window.TalkAvatar)` checks return falsy so
+      // every avatar code path is a no-op.
+      return;
+    }
+    // Avatar on — inject the importmap first (must be in DOM
+    // before any module import references "three"), then the
+    // talk-avatar module. The browser fetches both from
+    // jsDelivr; ~900KB combined. Only paid when actually needed.
+    var imap = document.createElement("script");
+    imap.type = "importmap";
+    imap.textContent = JSON.stringify({
+      imports: {
+        "three":            "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/":    "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+        "@pixiv/three-vrm": "https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3.1.5/lib/three-vrm.module.js"
+      }
+    });
+    document.head.appendChild(imap);
+
+    // Module script — deferred to body end via DOMContentLoaded
+    // (or appended immediately if DOM is already past head).
+    var mod = document.createElement("script");
+    mod.type = "module";
+    mod.src  = "talk-avatar.js";
+    if (document.body) {
+      document.body.appendChild(mod);
+    } else {
+      document.addEventListener("DOMContentLoaded",
+        function () { document.body.appendChild(mod); }, { once: true });
+    }
+  })();
+  </script>
+
+  <!-- Tailwind CDN (no build step) -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      corePlugins: { preflight: true },
+      theme: {
+        extend: {
+          fontFamily: { sans: ["Inter", "ui-sans-serif", "system-ui", "sans-serif"] },
+          colors: {
+            cyan: { DEFAULT: "#06b6d4", glow: "rgba(6,182,212,0.12)" }
+          }
+        }
+      }
+    }
+  </script>
+
+  <!-- Inter from Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap"
+        rel="stylesheet">
+
+  <!-- (Motion library removed 2026-06-04 — pure CSS transitions
+       on .page (style.css) drive the page fade now.) -->
+
+  <!-- 2026-06-09: the Three.js importmap + the talk-avatar.js
+       module script used to live here as static tags. Both moved
+       into the conditional boot script above so they're ONLY
+       fetched when G_AVATAR_ENABLED is true. Don't re-add them
+       here — that would defeat the whole gate. -->
+
+
+  <!-- QWebChannel bridge (served by Qt at this qrc URL) -->
+  <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
+
+  <link rel="stylesheet" href="style.css">
+</head>
+
+<body class="text-white font-sans overflow-hidden select-none">
+
+  <!-- ── Static background layer ───────────────────────────────── -->
+  <!-- Single smooth dark gradient. No dots, no concentrated glow —
+       just a clean wash from a faint deep-teal top edge to pure
+       deep-dark at the bottom. The body's #06070b provides the
+       base; this layer lifts the top a hair for depth. -->
+  <div id="halo" class="fixed inset-0 pointer-events-none" style="z-index: 0;"></div>
+
+  <!-- ── App chrome ─────────────────────────────────────────────── -->
+  <div class="fixed inset-0 flex flex-col" style="z-index: 1;">
+
+    <!-- Title bar -->
+    <div id="titlebar"
+         class="flex items-center shrink-0 h-11 px-4"
+         style="border-bottom: 1px solid rgba(255,255,255,0.05);">
+
+      <!-- Drag region (mousedown captured in app.js) -->
+      <div id="drag-region" class="flex items-center gap-2.5 flex-1 h-full cursor-default">
+        <div class="w-6 h-6 rounded-lg flex items-center justify-center text-xs font-bold shrink-0"
+             style="background:#06b6d4; color:#020d10; letter-spacing:0;">G</div>
+        <span class="text-[10px] font-semibold tracking-[0.22em]"
+              style="color:rgba(255,255,255,0.35);">PROJECT G</span>
+        <span id="active-page-label"
+              class="text-[10px] font-medium tracking-[0.20em] ml-3"
+              style="color:rgba(6,182,212,0.7);">HOME</span>
+      </div>
+
+      <!-- Window controls (no-drag zone) -->
+      <div id="win-controls" class="flex items-center gap-1">
+        <button class="win-btn" id="btn-minimize" title="Minimise">
+          <svg width="11" height="2" viewBox="0 0 11 2">
+            <rect width="11" height="2" rx="1" fill="currentColor"/>
+          </svg>
+        </button>
+        <button class="win-btn" id="btn-maximize" title="Maximise">
+          <svg width="10" height="10" viewBox="0 0 10 10">
+            <rect x="0.75" y="0.75" width="8.5" height="8.5" rx="1.5"
+                  fill="none" stroke="currentColor" stroke-width="1.25"/>
+          </svg>
+        </button>
+        <button class="win-btn close" id="btn-close" title="Close">
+          <svg width="10" height="10" viewBox="0 0 10 10">
+            <path d="M1 1l8 8M9 1L1 9" stroke="currentColor"
+                  stroke-width="1.5" stroke-linecap="round"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- ── Pages container ────────────────────────────────────────
+         Each .page is a full-bleed slot; app.js swaps `.active` to
+         change which one is visible. All bindings (#conversation,
+         #mic-btn, #composer-input, #send-btn, #status-pill) live on
+         the Chat page so the existing voice / brain wiring keeps
+         working unchanged. The other five pages are intentional
+         empty placeholders ready to be designed in subsequent steps. -->
+    <main id="pages" class="flex-1 relative overflow-hidden">
+
+      <!-- ── HOME ──────────────────────────────────────────────── -->
+      <section class="page active" data-page="home">
+        <div class="dash">
+          <header class="dash-hero">
+            <div class="dash-hero-left">
+              <div class="dash-hero-title">G <span class="dash-hero-dot" id="dash-state-dot"></span></div>
+              <div class="dash-hero-sub" id="dash-hero-sub">Command center</div>
+            </div>
+            <div class="dash-hero-right">
+              <span class="dash-flag" id="dash-control"></span>
+              <span class="dash-flag" id="dash-vision"></span>
+              <span class="dash-flag" id="dash-backend"></span>
+            </div>
+          </header>
+
+          <div class="dash-stats" id="dash-stats"></div>
+
+          <div class="dash-grid">
+            <section class="dash-card">
+              <div class="dash-card-head">System health · MCP servers</div>
+              <div id="dash-mcp" class="dash-health"><div class="vault-empty">Loading…</div></div>
+            </section>
+            <section class="dash-card">
+              <div class="dash-card-head">Recent tasks</div>
+              <ol id="dash-runs" class="dash-runs"><li class="vault-empty">Loading…</li></ol>
+            </section>
+          </div>
+
+          <div class="dash-actions" id="dash-actions">
+            <button class="dash-act" data-go="chat">💬 Chat</button>
+            <button class="dash-act" data-go="skills">🔧 Vault & Skills</button>
+            <button class="dash-act" data-go="swarm">🐝 Swarm</button>
+            <button class="dash-act" data-go="connections">🔗 Connections</button>
+            <button class="dash-act" data-go="knowledge">📚 Knowledge</button>
+            <button class="dash-act" data-go="settings">⚙ Settings</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ── TALK ──────────────────────────────────────────────── -->
+      <!-- Avatar centerpiece + voice interface. The <canvas> is a
+           WebGL surface managed by talk-avatar.js (Three.js +
+           @pixiv/three-vrm). The render loop is started lazily by
+           app.js when this page becomes active, and paused when
+           the user navigates away — so users who never open Talk
+           pay zero per-frame cost. -->
+      <section class="page" data-page="talk">
+        <div class="talk-page">
+
+          <!-- Small state pill (top-right of the talk surface) -->
+          <div class="talk-state-row">
+            <div id="talk-state-pill"
+                 class="status-pill flex items-center gap-2 px-4 py-1.5 rounded-full">
+              <div id="talk-state-dot"
+                   class="w-1.5 h-1.5 rounded-full status-dot-idle"></div>
+              <span id="talk-state-label"
+                    class="text-[10px] font-semibold tracking-[0.18em]">G ONLINE</span>
+            </div>
+          </div>
+
+          <!-- The avatar canvas. position:relative is needed so the
+               status overlay can be absolutely positioned over it. -->
+          <div class="avatar-wrap">
+            <canvas id="avatar-canvas"></canvas>
+            <div id="avatar-status" class="avatar-status"
+                 style="display:none;"></div>
+          </div>
+
+          <!-- Voice composer — same bridge calls as the chat composer,
+               separate DOM IDs so app.js can wire each surface
+               without ID collisions. -->
+          <div class="talk-composer">
+            <button id="talk-mic-btn"
+                    class="mic-btn h-11 w-11 rounded-xl shrink-0 flex items-center justify-center"
+                    title="Tap to mute / unmute mic">
+              <!-- icon set by app.js -->
+            </button>
+            <input id="talk-composer-input"
+                   type="text"
+                   placeholder="Talk to G — or type…"
+                   autocomplete="off"
+                   spellcheck="false"
+                   class="composer-input flex-1 h-11 px-4 rounded-xl text-sm outline-none"
+                   style="color:rgba(255,255,255,0.88); font-family:inherit;">
+            <button id="talk-send-btn"
+                    class="send-btn h-11 px-5 rounded-xl text-sm font-semibold shrink-0">
+              Send
+            </button>
+          </div>
+
+        </div>
+      </section>
+
+      <!-- ── CHAT  (existing chat infrastructure lives here) ──── -->
+      <section class="page" data-page="chat">
+        <div class="chat-page">
+
+          <!-- Chat top bar: state pill + New Chat -->
+          <div class="chat-topbar">
+            <div id="status-pill"
+                 class="status-pill flex items-center gap-2 px-4 py-1.5 rounded-full">
+              <div id="status-dot" class="w-1.5 h-1.5 rounded-full status-dot-idle"></div>
+              <span id="status-label"
+                    class="text-[10px] font-semibold tracking-[0.18em]">G ONLINE</span>
+            </div>
+            <button id="recent-chats-btn" class="new-chat-btn" title="Recent chats">
+               ☰ Recent
+            </button>
+            <button id="new-chat-btn" class="new-chat-btn" title="New chat — clears the current thread">
+               + New chat
+            </button>
+            <div id="recent-chats-menu" class="recent-menu" hidden></div>
+          </div>
+
+          <!-- Conversation stream -->
+          <div id="conversation"
+               class="w-full max-w-2xl flex-1 overflow-y-auto flex flex-col gap-3 mt-4 px-6 pb-2 mx-auto"
+               style="scrollbar-width:thin; scrollbar-color: rgba(255,255,255,0.1) transparent;">
+            <!-- message cards injected here by app.js -->
+          </div>
+
+          <!-- Composer -->
+          <div class="shrink-0 px-6 pb-3 mt-2">
+            <div class="max-w-2xl mx-auto flex gap-2.5">
+              <button id="mic-btn"
+                      class="mic-btn h-11 w-11 rounded-xl shrink-0 flex items-center justify-center"
+                      title="Mute mic">
+                <!-- icon injected by app.js -->
+              </button>
+              <input id="composer-input"
+                     type="text"
+                     placeholder="Type a message or speak…"
+                     autocomplete="off"
+                     spellcheck="false"
+                     class="composer-input flex-1 h-11 px-4 rounded-xl text-sm outline-none"
+                     style="color:rgba(255,255,255,0.88); font-family:inherit;">
+              <button id="send-btn"
+                      class="send-btn h-11 px-5 rounded-xl text-sm font-semibold shrink-0">
+                Send
+              </button>
+              <button id="stop-btn"
+                      class="stop-btn h-11 px-5 rounded-xl text-sm font-semibold shrink-0"
+                      title="Stop the current task" hidden>
+                ■ Stop
+              </button>
+            </div>
+          </div>
+
+        </div>
+      </section>
+
+      <!-- ── VAULT (was: Skills) ────────────────────────────────
+           Persistent record of every task G has performed and
+           every skill it has taught itself. Reads from
+           g_workspace/vault/*.jsonl (per-run event streams) and
+           g_workspace/skills/*.py (auto-generated skill modules).
+           Data API lives on the bridge (list_vault_runs,
+           read_vault_run, list_skills). -->
+      <section class="page" data-page="skills">
+        <div class="vault-page">
+          <header class="vault-header">
+            <div class="vault-title-row">
+              <span class="vault-title">VAULT</span>
+              <span class="vault-sub">G's accumulated experience</span>
+            </div>
+            <div class="vault-summary-chips">
+              <span class="vault-chip vault-chip-skills">
+                <span class="vault-chip-icon">🔧</span>
+                <span id="vault-stat-skills">0</span>
+                <span class="vault-chip-label">skills built</span>
+              </span>
+              <span class="vault-chip vault-chip-runs">
+                <span class="vault-chip-icon">⚙</span>
+                <span id="vault-stat-runs">0</span>
+                <span class="vault-chip-label">tasks run</span>
+              </span>
+              <span class="vault-chip vault-chip-retries">
+                <span class="vault-chip-icon">↺</span>
+                <span id="vault-stat-retries">0</span>
+                <span class="vault-chip-label">retries survived</span>
+              </span>
+            </div>
+          </header>
+
+          <!-- Skills G has taught itself (the growing brain) -->
+          <section class="vault-section vault-section-skills">
+            <h3 class="vault-section-title">
+              <span class="vault-section-bar"></span>
+              Skills G built itself
+              <span class="vault-section-count" id="vault-skills-count">—</span>
+            </h3>
+            <div id="vault-skills-list" class="vault-skills-list">
+              <div class="vault-empty">Loading…</div>
+            </div>
+          </section>
+
+          <!-- Web skills G wrote for specific sites (DOM recipes) -->
+          <section class="vault-section vault-section-skills">
+            <h3 class="vault-section-title">
+              <span class="vault-section-bar"></span>
+              Web skills G wrote
+              <span class="vault-section-count" id="vault-webskills-count">—</span>
+            </h3>
+            <div id="vault-webskills-list" class="vault-skills-list">
+              <div class="vault-empty">Loading…</div>
+            </div>
+          </section>
+
+          <!-- Live tool surface: MCP servers + counts -->
+          <section class="vault-section vault-section-skills">
+            <h3 class="vault-section-title">
+              <span class="vault-section-bar"></span>
+              Connected tool servers (MCP)
+              <span class="vault-section-count" id="vault-mcp-count">—</span>
+            </h3>
+            <div id="vault-mcp-list" class="vault-skills-list">
+              <div class="vault-empty">Loading…</div>
+            </div>
+          </section>
+
+          <!-- Task history — clickable to expand -->
+          <section class="vault-section vault-section-runs">
+            <h3 class="vault-section-title">
+              <span class="vault-section-bar"></span>
+              Task history
+              <span class="vault-section-count" id="vault-runs-count">—</span>
+            </h3>
+            <ol id="vault-runs-list" class="vault-runs-list">
+              <li class="vault-empty">Loading…</li>
+            </ol>
+          </section>
+        </div>
+      </section>
+
+      <!-- ── KNOWLEDGE ────────────────────────────────────────────
+           G's persistent RAG knowledge store. The user feeds
+           documents (PDFs, pasted text, URLs); the ingest pipeline
+           extracts -> chunks -> embeds -> persists to sqlite-vec at
+           g_workspace/knowledge/knowledge.db. The orchestrator's
+           knowledge_search tool + the brain's auto-inject pull
+           grounded reference into REASON / chat as needed.
+           Bridge API: knowledge_stats, list_knowledge_sources,
+           read_knowledge_source, ingest_file / _text / _url;
+           live progress on knowledge_progress signal. -->
+      <section class="page" data-page="knowledge">
+        <div class="knowledge-page">
+          <header class="knowledge-header">
+            <div class="knowledge-title-row">
+              <span class="knowledge-title">KNOWLEDGE</span>
+              <span class="knowledge-sub">grounded reference — fed in, retrieved on demand</span>
+            </div>
+            <div class="knowledge-summary-chips">
+              <span class="knowledge-chip">
+                <span class="knowledge-chip-num" id="knowledge-sources-count">0</span>
+                <span class="knowledge-chip-label">sources</span>
+              </span>
+              <span class="knowledge-chip">
+                <span class="knowledge-chip-num" id="knowledge-chunks-count">0</span>
+                <span class="knowledge-chip-label">chunks</span>
+              </span>
+              <span class="knowledge-chip">
+                <span class="knowledge-chip-num" id="knowledge-words-count">0</span>
+                <span class="knowledge-chip-label">words</span>
+              </span>
+              <span class="knowledge-chip">
+                <span class="knowledge-chip-num" id="knowledge-size">0 KB</span>
+                <span class="knowledge-chip-label">on disk</span>
+              </span>
+            </div>
+          </header>
+
+          <!-- Ingest panel: drop a file, paste text, or feed a URL -->
+          <section class="knowledge-ingest">
+            <div class="knowledge-ingest-row">
+              <div id="knowledge-drop" class="knowledge-drop">
+                <div class="knowledge-drop-icon">+</div>
+                <div class="knowledge-drop-text">
+                  <strong>Drop a file here</strong>
+                  <span class="knowledge-drop-hint">PDF · TXT · MD · CSV · JSON · code</span>
+                </div>
+                <input type="file" id="knowledge-file-input" hidden />
+              </div>
+              <div class="knowledge-ingest-side">
+                <div class="knowledge-paste-block">
+                  <input type="text" id="knowledge-title-input"
+                         placeholder="title (optional)" />
+                  <textarea id="knowledge-paste-input"
+                            placeholder="paste raw text and click Ingest"></textarea>
+                  <button id="knowledge-paste-btn" class="knowledge-btn">
+                    Ingest pasted text
+                  </button>
+                </div>
+                <div class="knowledge-url-block">
+                  <input type="text" id="knowledge-url-input"
+                         placeholder="https://… (single page)" />
+                  <button id="knowledge-url-btn" class="knowledge-btn">
+                    Ingest URL
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div id="knowledge-progress" class="knowledge-progress"></div>
+            <div id="knowledge-key-warning" class="knowledge-key-warning" hidden>
+              No embedding key set in <code>.env</code>. Add <code>OPENAI_API_KEY=…</code>
+              (or <code>EMBEDDING_API_KEY=…</code>) and restart to enable ingest.
+              Searches return clean empty signals until a key is present.
+            </div>
+          </section>
+
+          <!-- Source list -->
+          <section class="knowledge-sources">
+            <header class="knowledge-section-header">
+              <span class="knowledge-section-title">Sources</span>
+              <span class="knowledge-section-hint">newest first · click to expand</span>
+            </header>
+            <ol id="knowledge-sources-list" class="knowledge-sources-list">
+              <li class="knowledge-empty">No sources yet — feed something to start.</li>
+            </ol>
+          </section>
+        </div>
+      </section>
+
+      <!-- ── MEMORY ────────────────────────────────────────────── -->
+      <section class="page" data-page="memory">
+        <div class="settings-page">
+          <header class="settings-header">
+            <span class="settings-title">MEMORY</span>
+            <span class="settings-sub" id="mem-total">what G knows about you</span>
+          </header>
+          <div class="settings-group">
+            <header class="settings-group-head">
+              <span class="settings-group-title">People &amp; things G tracks</span>
+              <span class="settings-group-hint" id="mem-ent-count">—</span>
+            </header>
+            <div id="mem-entities" class="dash-runs"><div class="vault-empty">Loading…</div></div>
+          </div>
+          <div class="settings-group">
+            <header class="settings-group-head">
+              <span class="settings-group-title">Commitments</span>
+              <span class="settings-group-hint" id="mem-com-count">—</span>
+            </header>
+            <div id="mem-commitments" class="dash-runs"><div class="vault-empty">—</div></div>
+          </div>
+          <div class="settings-group">
+            <header class="settings-group-head">
+              <span class="settings-group-title">Recent conversation</span>
+            </header>
+            <div id="mem-recent" class="dash-runs"><div class="vault-empty">—</div></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ── SETTINGS ──────────────────────────────────────────── -->
+      <section class="page" data-page="swarm">
+        <div class="settings-page">
+          <header class="settings-header">
+            <span class="settings-title">SWARM</span>
+            <span class="settings-sub">G thinks + works in parallel</span>
+          </header>
+          <div class="swarm-modes">
+            <div class="swarm-mode-card">
+              <div class="swarm-mode-icon">🐝</div>
+              <div class="swarm-mode-title">Analysis swarm</div>
+              <div class="swarm-mode-desc">
+                Many minds on one question. G splits a hard decision across
+                parallel expert lenses (first-principles · skeptic ·
+                pragmatist) and fuses them into one verdict.
+              </div>
+              <div class="swarm-mode-hint">Trigger: "think hard about…", "debate this", "multiple angles"</div>
+            </div>
+            <div class="swarm-mode-card">
+              <div class="swarm-mode-icon">👥</div>
+              <div class="swarm-mode-title">Sub-agents</div>
+              <div class="swarm-mode-desc">
+                Many workers on one job. G decomposes a complex multi-part
+                task and spawns a focused agent (full plan→act→verify loop)
+                for each piece, then combines the results.
+              </div>
+              <div class="swarm-mode-hint">Trigger: "break this into parts", "do all of these", "delegate"</div>
+            </div>
+          </div>
+          <section class="settings-group">
+            <header class="settings-group-head">
+              <span class="settings-group-title">Live agent activity</span>
+              <span class="settings-group-hint">perspectives + sub-agents stream here as they run</span>
+            </header>
+            <div id="swarm-feed" class="swarm-feed">
+              <div class="vault-empty">Idle. Ask G to think hard or break a job into parts.</div>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <section class="page" data-page="connections">
+        <div class="settings-page">
+          <header class="settings-header">
+            <span class="settings-title">CONNECTIONS</span>
+            <span class="settings-sub">log in once · G acts forever</span>
+          </header>
+          <div class="settings-group">
+            <header class="settings-group-head">
+              <span class="settings-group-title">Web services</span>
+              <span class="settings-group-hint">
+                Modern Chrome blocks automating your everyday profile, so G
+                drives its OWN browser. Connect a service once (sign in /
+                scan the QR) — it's saved forever and G can act on it.
+              </span>
+            </header>
+            <div id="connections-list" class="connections-list">
+              <div class="connections-empty">Loading…</div>
+            </div>
+          </div>
+
+          <div class="settings-group">
+            <header class="settings-group-head">
+              <span class="settings-group-title">Connect any site</span>
+              <span class="settings-group-hint">
+                Not in the list? Add any web app by URL — G opens it so you
+                sign in once, then it can drive it like the rest.
+              </span>
+            </header>
+            <div class="conn-add-row">
+              <input type="text" id="conn-add-label" class="knowledge-title-input"
+                     placeholder="Name (e.g. Figma)" />
+              <input type="text" id="conn-add-url" class="knowledge-title-input"
+                     placeholder="https://figma.com" />
+              <button id="conn-add-btn" class="knowledge-btn">Add &amp; sign in</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="page" data-page="settings">
+        <div class="settings-page">
+          <header class="settings-header">
+            <span class="settings-title">SETTINGS</span>
+            <span class="settings-sub">runtime toggles · env</span>
+          </header>
+
+          <section class="settings-group">
+            <header class="settings-group-head">
+              <span class="settings-group-title">Vision control</span>
+              <span class="settings-group-hint">JARVIS-mode webcam gestures</span>
+            </header>
+            <div class="settings-row">
+              <div class="settings-row-info">
+                <div class="settings-row-label">Hand-gesture + gaze control</div>
+                <div class="settings-row-desc">
+                  Webcam + MediaPipe — point to move the cursor,
+                  pinch to click, open palm to summon G, fist to
+                  cancel. Off by default; flipping ON opens the
+                  camera and starts MediaPipe. Flip OFF to release
+                  both — camera goes cold instantly, CPU back to idle.
+                </div>
+                <div id="vision-status" class="settings-row-status"></div>
+              </div>
+              <label class="settings-toggle">
+                <input type="checkbox" id="vision-toggle" />
+                <span class="settings-toggle-slider"></span>
+              </label>
+            </div>
+
+            <!-- Webcam source selector. Live-switches while tracking,
+                 so plugging in a new camera + picking it = no toggle dance. -->
+            <div class="settings-row settings-row-sub">
+              <div class="settings-row-info">
+                <div class="settings-row-label">Webcam source</div>
+                <div class="settings-row-desc">
+                  Which camera to read frames from. If you've got
+                  multiple plugged in (laptop + external + OBS
+                  virtual), pick the one you want G to watch.
+                </div>
+              </div>
+              <div class="settings-row-control">
+                <select id="vision-camera-select" class="settings-select">
+                  <option value="-1">— probing —</option>
+                </select>
+                <button id="vision-camera-refresh" class="settings-mini-btn"
+                        title="Re-probe cameras">↻</button>
+              </div>
+            </div>
+          </section>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- ── G's Mind — live orchestration view ─────────────────
+         A fixed-position slide-in panel that streams the named
+         stages of orchestrator's REASON->ACT->OBSERVE loop as G
+         runs them. Auto-opens on the first event of a run, can
+         be closed manually; click the brain icon top-right to
+         reopen mid-run or to inspect the last completed run. -->
+    <aside id="mind-panel" class="mind-panel" aria-hidden="true">
+      <header class="mind-header">
+        <div class="mind-title">
+          <span class="mind-pulse"></span>
+          <span class="mind-title-text">G'S MIND</span>
+        </div>
+        <button id="mind-close" class="mind-close" title="Hide">
+          <svg width="14" height="14" viewBox="0 0 14 14" fill="none"
+               stroke="currentColor" stroke-width="1.8"
+               stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 3l8 8M11 3l-8 8"/>
+          </svg>
+        </button>
+      </header>
+      <div id="mind-goal" class="mind-goal">
+        <span class="mind-goal-label">Goal</span>
+        <span class="mind-goal-text">—</span>
+      </div>
+
+      <!-- Mini flow-diagram pills. The named loop stages laid out
+           horizontally; the currently-active stage glows. Lights
+           up like the user's flow diagram coming alive. -->
+      <div id="mind-flow" class="mind-flow" aria-hidden="true">
+        <span class="flow-pill" data-stage="DISSECT">Dissect</span>
+        <span class="flow-arrow">→</span>
+        <span class="flow-pill" data-stage="SKILL_CHECK">Skill?</span>
+        <span class="flow-arrow flow-arrow-down" data-loop="solve">↓</span>
+        <span class="flow-pill flow-pill-extend" data-stage="SOLVE_AND_EXTEND">Extend</span>
+        <span class="flow-arrow">→</span>
+        <span class="flow-pill" data-stage="PERFORM">Perform</span>
+        <span class="flow-arrow">→</span>
+        <span class="flow-pill" data-stage="VERIFY_1">Verify</span>
+        <span class="flow-arrow">→</span>
+        <span class="flow-pill flow-pill-done" data-stage="SUMMARY_REPORT">Done</span>
+      </div>
+
+      <ol id="mind-stages" class="mind-stages"></ol>
+      <footer class="mind-footer">
+        <span id="mind-status" class="mind-status">idle</span>
+        <span id="mind-skill-count" class="mind-skill-count" hidden>
+          🔧 <span id="mind-skill-count-n">0</span> new skills
+        </span>
+      </footer>
+    </aside>
+
+    <!-- Floating reopen button (top-right corner of the window).
+         Shows a count badge while an orchestration is running. -->
+    <button id="mind-reopen" class="mind-reopen" title="Open G's Mind"
+            aria-hidden="false">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none"
+           stroke="currentColor" stroke-width="1.7"
+           stroke-linecap="round" stroke-linejoin="round">
+        <path d="M9 3a3 3 0 0 0-3 3v1a3 3 0 0 0-2 2.83V11a3 3 0 0 0 1 2.24V15a3 3 0 0 0 2 2.83V19a3 3 0 0 0 3 3h0V3z"/>
+        <path d="M15 3a3 3 0 0 1 3 3v1a3 3 0 0 1 2 2.83V11a3 3 0 0 1-1 2.24V15a3 3 0 0 1-2 2.83V19a3 3 0 0 1-3 3h0V3z"/>
+      </svg>
+      <span id="mind-reopen-badge" class="mind-reopen-badge" hidden></span>
+    </button>
+
+    <!-- ── Bottom nav (6 items: Home, Talk, Chat, Skills, Memory, Settings) -->
+    <nav class="shrink-0 flex justify-center pb-3 pt-1">
+      <div id="nav-dock" class="nav-dock">
+
+        <button class="nav-item" data-page="home" title="Home">
+          <span class="nav-icon">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none"
+                 stroke="currentColor" stroke-width="1.8"
+                 stroke-linecap="round" stroke-linejoin="round">
+              <path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
+              <polyline points="9 22 9 12 15 12 15 22"/>
+            </svg>
+          </span>
+          <span class="nav-label">Home</span>
+        </button>
+
+        <button class="nav-item" data-page="talk" title="Talk">
+          <span class="nav-icon">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none"
+                 stroke="currentColor" stroke-width="1.8"
+                 stroke-linecap="round" stroke-linejoin="round">
+              <rect x="9" y="2" width="6" height="12" rx="3"/>
+              <path d="M19 10a7 7 0 0 1-14 0"/>
+              <line x1="12" y1="19" x2="12" y2="22"/>
+            </svg>
+          </span>
+          <span class="nav-label">Talk</span>
+        </button>
+
+        <button class="nav-item" data-page="chat" title="Chat">
+          <span class="nav-icon">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none"
+                 stroke="currentColor" stroke-width="1.8"
+                 stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 12a8 8 0 0 1-11.6 7.2L3 21l1.8-6.4A8 8 0 1 1 21 12z"/>
+            </svg>
+          </span>
+          <span class="nav-label">Chat</span>
+        </button>
+
+        <button class="nav-item" data-page="skills" title="Vault">
+          <span class="nav-icon">
+            <!-- vault / bookshelf icon -->
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none"
+                 stroke="currentColor" stroke-width="1.8"
+                 stroke-linecap="round" stroke-linejoin="round">
+              <rect x="4" y="3" width="16" height="18" rx="2"/>
+              <line x1="9"  y1="7"  x2="9"  y2="17"/>
+              <line x1="13" y1="7"  x2="13" y2="17"/>
+              <line x1="17" y1="7"  x2="17" y2="17"/>
+            </svg>
+          </span>
+          <span class="nav-label">Vault</span>
+        </button>
+
+        <button class="nav-item" data-page="knowledge" title="Knowledge">
+          <span class="nav-icon">
+            <!-- open-book / knowledge icon -->
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none"
+                 stroke="currentColor" stroke-width="1.8"
+                 stroke-linecap="round" stroke-linejoin="round">
+              <path d="M2 4h7a3 3 0 0 1 3 3v13"/>
+              <path d="M22 4h-7a3 3 0 0 0-3 3v13"/>
+              <path d="M2 4v15h7"/>
+              <path d="M22 4v15h-7"/>
+            </svg>
+          </span>
+          <span class="nav-label">Knowledge</span>
+        </button>
+
+        <button class="nav-item" data-page="memory" title="Memory">
+          <span class="nav-icon">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none"
+                 stroke="currentColor" stroke-width="1.8"
+                 stroke-linecap="round" stroke-linejoin="round">
+              <ellipse cx="12" cy="5" rx="9" ry="3"/>
+              <path d="M3 5v14c0 1.66 4.03 3 9 3s9-1.34 9-3V5"/>
+              <path d="M3 12c0 1.66 4.03 3 9 3s9-1.34 9-3"/>
+            </svg>
+          </span>
+          <span class="nav-label">Memory</span>
+        </button>
+
+        <button class="nav-item" data-page="swarm" title="Swarm">
+          <span class="nav-icon">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none"
+                 stroke="currentColor" stroke-width="1.8"
+                 stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="6" r="2.4"/><circle cx="6" cy="17" r="2.4"/>
+              <circle cx="18" cy="17" r="2.4"/>
+              <path d="M12 8.4 7.2 14.8M12 8.4l4.8 6.4M8.4 17h7.2"/>
+            </svg>
+          </span>
+          <span class="nav-label">Swarm</span>
+        </button>
+
+        <button class="nav-item" data-page="connections" title="Connections">
+          <span class="nav-icon">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none"
+                 stroke="currentColor" stroke-width="1.8"
+                 stroke-linecap="round" stroke-linejoin="round">
+              <path d="M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
+              <path d="M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
+            </svg>
+          </span>
+          <span class="nav-label">Connect</span>
+        </button>
+
+        <button class="nav-item" data-page="settings" title="Settings">
+          <span class="nav-icon">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none"
+                 stroke="currentColor" stroke-width="1.8"
+                 stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="3"/>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83
+                       l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21
+                       a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0
+                       -1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0
+                       4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65
+                       0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1
+                       2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0
+                       1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65
+                       0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65
+                       0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09
+                       a1.65 1.65 0 0 0-1.51 1z"/>
+            </svg>
+          </span>
+          <span class="nav-label">Settings</span>
+        </button>
+
+      </div>
+    </nav>
+
+  </div><!-- /app chrome -->
+
+  <!-- vis-network — vendored locally (ui/vendor/vis-network.min.js).
+       Used only by the Vault page's Provenance tab. Loaded
+       eagerly because the file is small enough (~688KB) and the
+       Vault tab is reachable from boot. -->
+  <!-- ── Floating camera preview (gesture control HUD) ──────── -->
+  <!-- Shown when gesture toggle is ON. Draggable via the title bar.
+       Minimize collapses to bar-only; close turns the toggle off. -->
+  <div id="cam-preview" class="cam-preview" style="display:none;">
+    <div class="cam-preview-bar" id="cam-preview-bar">
+      <span class="cam-preview-title">
+        <span class="cam-preview-dot" id="cam-preview-dot"></span>
+        GESTURE CAM
+      </span>
+      <div class="cam-preview-actions">
+        <span id="cam-gesture-label" class="cam-gesture-label"></span>
+        <button id="cam-minimize-btn" class="cam-btn" title="Minimise">—</button>
+        <button id="cam-close-btn" class="cam-btn" title="Disable gesture control">✕</button>
+      </div>
+    </div>
+    <div id="cam-preview-body" class="cam-preview-body">
+      <img id="cam-preview-img" class="cam-preview-img" alt="" />
+    </div>
+  </div>
+
+  <script src="vendor/vis-network.min.js"></script>
+  <script src="vault_graph.js"></script>
+  <script src="app.js"></script>
+  <!-- 2026-06-09: talk-avatar.js is no longer a static <script>.
+       The boot script at the top of <head> dynamically injects it
+       (along with the Three.js importmap) ONLY when
+       window.G_AVATAR_ENABLED is true. With the flag off, the
+       module is never fetched, parsed, or executed — no Three.js
+       cost on disabled launches. -->
+</body>
+</html>

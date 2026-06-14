@@ -1,0 +1,2784 @@
+/* ── Reset / base ──────────────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; }
+
+
+/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+   AVATAR FEATURE FLAG — CSS side
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+   When the inline flag in index.html sets G_AVATAR_ENABLED =
+   false, app.js adds the `.no-avatar` class to <html>. These
+   selectors then hide the Talk nav-item and the Talk page
+   entirely — no flash on boot, no accidental clicks.
+
+   To re-enable: see the AVATAR FEATURE FLAG block at the top of
+   index.html. ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+html.no-avatar .nav-item[data-page="talk"]   { display: none !important; }
+html.no-avatar .page[data-page="talk"]       { display: none !important; }
+/* The reopen button + Mind panel are NOT avatar-gated — G's
+   Mind orchestration view stays available. */
+
+body {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  /* Smooth dark gradient — actually visible this time.
+     Previous attempts used a separate #halo layer with 5% alpha
+     which was below the perception threshold against a flat
+     #06070b body. This applies the gradient DIRECTLY to body so
+     it's the real surface: near-black at the bottom, a touch
+     lighter dark with a faint teal hint up top. Clean, premium,
+     no dots, no halo blob. */
+  background:
+    radial-gradient(
+      ellipse 110% 75% at 50% -10%,
+      rgba(44, 88, 110, 0.22) 0%,
+      rgba(20, 38, 54, 0.10) 28%,
+      transparent 60%
+    ),
+    linear-gradient(
+      180deg,
+      #0c1320 0%,
+      #08101a 35%,
+      #06070b 100%
+    );
+  background-attachment: fixed;
+}
+
+/* ── Easing tokens ─────────────────────────────────────────── */
+:root {
+  --ease-ios:   cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-snap:  cubic-bezier(0.34, 1.56, 0.64, 1);
+  --color-cyan: #06b6d4;
+  --color-idle: #596476;
+  --color-amber:#f59e0b;
+  --color-green:#10b981;
+  --color-red:  #ef4444;
+}
+
+/* ── Background gradient ────────────────────────────────────
+   Clean smooth dark gradient. No dots, no concentrated glow.
+   A vertical linear wash from a faint deep-teal hint at the top
+   to pure deep-dark at the bottom. The body's #06070b is the
+   floor; this layer adds the top-edge lift that gives the
+   canvas depth without anything that reads as a "glow".
+
+   The colour at the top is a heavily desaturated blue-teal
+   (rgba 56, 98, 122) — same identity family as G's #6DE1FF
+   accent, but at moody-low saturation and 5% alpha. Drops to
+   1.8% at 35% down, then to nothing past the midline. The
+   bottom 60% of the canvas is essentially flat #06070b — clean.
+
+   State variants kept for the JS hook (app.js applies
+   .halo-listening / .halo-thinking etc.) but they only nudge
+   the top-edge alpha by a hair. The status pill + the orb
+   carry the state-readout role; the background just sits
+   quietly. */
+/* Halo is now a near-invisible state-tinted layer ON TOP of the
+   body gradient — it only swaps colors slightly based on state
+   (listening/thinking/speaking/error). Default = transparent
+   so the body gradient shows through cleanly. */
+#halo {
+  background: transparent;
+  transition: background 700ms var(--ease-ios);
+  will-change: background;
+}
+#halo.halo-listening {
+  background: linear-gradient(
+    180deg,
+    rgba(48, 116, 134, 0.075) 0%,
+    rgba(42, 90, 110, 0.026) 35%,
+    transparent               65%
+  );
+}
+#halo.halo-thinking {
+  background: linear-gradient(
+    180deg,
+    rgba(118, 96, 60, 0.055) 0%,
+    rgba(86, 72, 44, 0.020) 35%,
+    transparent             65%
+  );
+}
+#halo.halo-speaking {
+  background: linear-gradient(
+    180deg,
+    rgba(64, 130, 150, 0.085) 0%,
+    rgba(48, 100, 124, 0.030) 35%,
+    transparent               65%
+  );
+}
+#halo.halo-error {
+  background: linear-gradient(
+    180deg,
+    rgba(130, 58, 58, 0.065) 0%,
+    rgba(96, 46, 46, 0.022) 35%,
+    transparent             65%
+  );
+}
+
+/* ── Floating state pill ───────────────────────────────────── */
+.status-pill {
+  background: rgba(255,255,255,0.04);
+  border: 1px solid rgba(255,255,255,0.08);
+  /* 2026-06-09: blur 20px -> 12px; pill is tiny, full 20px was
+     overkill. Still reads as "glass" but cheaper to composite. */
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  transition: box-shadow 350ms var(--ease-ios), border-color 350ms var(--ease-ios);
+}
+.status-pill #status-label {
+  color: rgba(255,255,255,0.55);
+  transition: color 350ms var(--ease-ios);
+}
+/* idle: white text, no glow (default above) */
+.status-pill.pill-listening {
+  border-color: rgba(6,182,212,0.4);
+  box-shadow: 0 0 16px rgba(6,182,212,0.22);
+}
+.status-pill.pill-listening #status-label { color: #22d3ee; }
+.status-pill.pill-thinking {
+  border-color: rgba(255,255,255,0.18);
+  animation: pill-pulse 1s ease-in-out infinite;
+}
+.status-pill.pill-thinking #status-label { color: rgba(255,255,255,0.9); }
+.status-pill.pill-speaking {
+  border-color: rgba(6,182,212,0.55);
+  box-shadow: 0 0 22px rgba(6,182,212,0.4);
+}
+.status-pill.pill-speaking #status-label { color: #67e8f9; }
+.status-pill.pill-error {
+  border-color: rgba(239,68,68,0.5);
+  box-shadow: 0 0 16px rgba(239,68,68,0.25);
+}
+.status-pill.pill-error #status-label { color: #f87171; }
+
+@keyframes pill-pulse {
+  0%, 100% { opacity: 1;   }
+  50%      { opacity: 0.55; }
+}
+
+/* ── Scrollbar ─────────────────────────────────────────────── */
+::-webkit-scrollbar { width: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 2px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.2); }
+
+/* ── Reusable glass card ───────────────────────────────────── */
+.g-card {
+  background:     rgba(255,255,255,0.03);
+  border:         1px solid rgba(255,255,255,0.08);
+  border-radius:  16px;
+  /* 2026-06-09: 40px → 14px. Same visual identity, much cheaper
+     to composite. The 40px blur was a holdover from the
+     "translucent CDP overlay" early design. */
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow:     0 20px 40px rgba(0,0,0,0.45);
+}
+
+/* ── Card mount animation (fade + slide up 8px, spring-ish) ─── */
+@keyframes card-in {
+  from { opacity: 0; transform: translate3d(0, 8px, 0); }
+  to   { opacity: 1; transform: translate3d(0, 0, 0);   }
+}
+.card-mount {
+  animation: card-in 360ms var(--ease-snap) both;
+  will-change: transform, opacity;
+}
+
+/* ── Window control buttons ────────────────────────────────── */
+.win-btn {
+  display:         flex;
+  align-items:     center;
+  justify-content: center;
+  width:           28px;
+  height:          28px;
+  border-radius:   8px;
+  color:           rgba(255,255,255,0.35);
+  background:      transparent;
+  border:          none;
+  cursor:          pointer;
+  transition: background 150ms ease, color 150ms ease;
+}
+.win-btn:hover {
+  background: rgba(255,255,255,0.08);
+  color:      rgba(255,255,255,0.8);
+}
+.win-btn.close:hover {
+  background: rgba(239,68,68,0.2);
+  color:      #ef4444;
+}
+
+/* ── Status pill dot ───────────────────────────────────────── */
+.status-dot-idle     { background: var(--color-idle);  }
+.status-dot-listening{ background: var(--color-cyan);  animation: pulse-dot 1.2s ease-in-out infinite; }
+.status-dot-thinking { background: var(--color-amber); animation: pulse-dot 0.8s ease-in-out infinite; }
+.status-dot-speaking { background: var(--color-green); animation: pulse-dot 0.6s ease-in-out infinite; }
+.status-dot-error    { background: var(--color-red);   }
+
+@keyframes pulse-dot {
+  0%, 100% { opacity: 1;   transform: scale(1);    }
+  50%       { opacity: 0.5; transform: scale(1.35); }
+}
+
+/* ── Composer input ────────────────────────────────────────── */
+.composer-input {
+  background:  rgba(255,255,255,0.04);
+  border:      1px solid rgba(255,255,255,0.1);
+  transition:  border-color 200ms ease, background 200ms ease;
+}
+.composer-input:focus {
+  background:  rgba(255,255,255,0.06);
+  border-color:rgba(6,182,212,0.5);
+  box-shadow:  0 0 0 3px rgba(6,182,212,0.08);
+}
+.composer-input::placeholder { color: rgba(255,255,255,0.28); }
+
+/* ── Mic button ────────────────────────────────────────────── */
+.mic-btn {
+  background:  rgba(255,255,255,0.04);
+  border:      1px solid rgba(255,255,255,0.1);
+  color:       rgba(255,255,255,0.6);
+  cursor:      pointer;
+  transition:  background 200ms ease, border-color 200ms ease,
+               color 200ms ease, box-shadow 200ms ease;
+}
+.mic-btn:hover { background: rgba(255,255,255,0.07); }
+/* live — listening loop active */
+.mic-btn.mic-live {
+  color:        #22d3ee;
+  border-color: rgba(6,182,212,0.4);
+}
+/* muted — listening loop off */
+.mic-btn.mic-muted {
+  color:        #f87171;
+  border-color: rgba(239,68,68,0.35);
+  background:   rgba(239,68,68,0.06);
+}
+/* stop — shown while G is speaking */
+.mic-btn.mic-stop {
+  color:        #fbbf24;
+  border-color: rgba(245,158,11,0.5);
+  background:   rgba(245,158,11,0.08);
+  box-shadow:   0 0 14px rgba(245,158,11,0.2);
+}
+
+/* ── Send button ───────────────────────────────────────────── */
+.send-btn {
+  background:  #06b6d4;
+  color:       #020d10;
+  border:      none;
+  cursor:      pointer;
+  transition:  background 150ms ease, transform 100ms ease;
+}
+.send-btn:hover  { background: #22d3ee; }
+.send-btn:active { transform: scale(0.96); }
+
+/* ── Dock buttons ──────────────────────────────────────────── */
+.dock-btn {
+  display:         flex;
+  align-items:     center;
+  justify-content: center;
+  width:           40px;
+  height:          40px;
+  border-radius:   12px;
+  color:           rgba(255,255,255,0.4);
+  background:      transparent;
+  border:          none;
+  cursor:          pointer;
+  position:        relative;
+  transition: color 200ms ease, background 200ms ease, transform 200ms ease;
+}
+.dock-btn:hover {
+  color:      rgba(255,255,255,0.75);
+  background: rgba(255,255,255,0.06);
+  transform:  translateY(-2px);
+}
+/* Active state: cyan glow ring */
+.dock-btn.active {
+  color: #06b6d4;
+  background: rgba(6,182,212,0.1);
+  box-shadow: 0 0 0 1px rgba(6,182,212,0.35),
+              0 0 12px rgba(6,182,212,0.15);
+}
+
+/* ── Message cards ─────────────────────────────────────────── */
+.msg-card {
+  border-radius: 16px;          /* rounded-2xl */
+  padding: 12px 20px;           /* py-3 px-5 */
+  line-height: 1.55;
+  font-size: 0.875rem;
+  transform: translate3d(0, 0, 0);   /* force GPU layer */
+}
+.msg-card.user {
+  align-self:   flex-end;
+  max-width:    60%;
+  background:   rgba(6,182,212,0.08);
+  border:       1px solid rgba(6,182,212,0.20);
+  color:        rgba(255,255,255,0.9);
+}
+.msg-card.g {
+  align-self:   flex-start;
+  max-width:    75%;
+  background:   rgba(255,255,255,0.04);
+  border:       1px solid rgba(255,255,255,0.06);
+  color:        rgba(255,255,255,0.85);
+}
+/* Streaming card: text accumulates without re-animate */
+.msg-card.streaming {
+  border-color: rgba(6,182,212,0.3);
+}
+
+.msg-meta {
+  display:     flex;
+  align-items: center;
+  gap:         6px;
+  margin-bottom: 5px;
+}
+.msg-role {
+  font-size:      0.65rem;
+  font-weight:    700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+.msg-time {
+  font-size: 0.65rem;
+  color:     rgba(255,255,255,0.25);
+}
+
+/* Older message fade (applied via JS) */
+.msg-aged-1 { opacity: 0.7; }
+.msg-aged-2 { opacity: 0.45; }
+.msg-aged-3 { opacity: 0.2; }
+
+
+/* ───────────────────────────────────────────────────────────────
+   2026-06-04 — multi-page shell
+   ─────────────────────────────────────────────────────────────── */
+
+/* Pages container — pages stack on top of one another in the same
+   slot; only .active is visible. Smooth cross-fade between pages so
+   navigation doesn't feel jarring. */
+#pages {
+  isolation: isolate;
+}
+/* ── Apple-grade page transition ──────────────────────────────
+   GPU-only crossfade. The outgoing page fades + drops + scales
+   down; the incoming page fades + rises + scales up — both
+   simultaneously. No layout reflow (pages are position:absolute
+   and stack at the same place), no width/height/margin animation.
+   Premium feel = subtle distances + the expo ease-out curve.
+
+   Properties animated (all composited, zero layout cost):
+     - opacity 0 ↔ 1
+     - transform: translate3d(0, 6px, 0) scale(0.98) ↔ translate3d(0, 0, 0) scale(1)
+
+   Why translate3d instead of translateY: forces the page onto
+   its own composited layer at parse time, so the first frame
+   of the transition doesn't pay layer-creation cost.
+
+   Why 380ms + cubic-bezier(0.16, 1, 0.3, 1): that curve is the
+   "ease-out-expo" — fast start, gentle landing, no overshoot.
+   The signature of premium UI (Apple, Linear, Vercel).
+
+   Why will-change on ALL .page (not just active): pre-allocates
+   the composited layer on every page so the FIRST transition
+   doesn't pay promotion cost. Six tiny layers on top of the
+   software compositor is cheap when each one is mostly the same
+   size and rarely repainted (page contents are static between
+   transitions). */
+.page {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  opacity: 0;
+  pointer-events: none;
+  /* Inactive state: lifted 6px below, slightly smaller, hidden.
+     Incoming pages transition FROM here to .active state.
+     Outgoing pages transition BACK to here. Both happen at the
+     same time → the crossfade. */
+  transform: translate3d(0, 6px, 0) scale(0.98);
+  transition:
+    opacity   380ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 380ms cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: opacity, transform;
+}
+.page.active {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translate3d(0, 0, 0) scale(1);
+}
+
+/* Chat page — fills the slot, vertical flex so composer pins
+   bottom and conversation stream takes the middle. */
+.chat-page {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+
+/* ── Talk page (avatar centerpiece + voice composer) ──────────
+   Three-row grid: tiny state pill at the top, the avatar canvas
+   eating all available vertical space in the middle, and a
+   composer pinned at the bottom that visually echoes the chat
+   composer for consistency.
+*/
+.talk-page {
+  flex: 1;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  min-height: 0;
+  gap: 4px;
+}
+
+.talk-state-row {
+  display: flex;
+  justify-content: center;
+  padding: 16px 24px 0;
+}
+
+.avatar-wrap {
+  position: relative;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+#avatar-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  outline: none;
+  /* Faint teal under-glow behind the avatar — gives the figure
+     dimension on the dark page bg without a literal vignette. */
+  background: radial-gradient(
+    ellipse 50% 40% at 50% 60%,
+    rgba(56, 110, 130, 0.10) 0%,
+    transparent 75%
+  );
+}
+
+.avatar-status {
+  position: absolute;
+  inset: auto 0 18px 0;
+  text-align: center;
+  color: rgba(255, 255, 255, 0.42);
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  pointer-events: none;
+  padding: 6px 18px;
+  /* Preserve \n line breaks from talk-avatar.js setStatusMessage().
+     Without this, multi-line error messages collapse to one line. */
+  white-space: pre-line;
+}
+
+.talk-composer {
+  display: flex;
+  gap: 10px;
+  padding: 12px 24px 18px;
+  max-width: 640px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+/* Empty-state placeholder used by Home / Talk / Skills / Memory
+   / Settings until each page is built out. Centered, generous
+   spacing, premium-feeling. */
+.placeholder {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 0 32px;
+  gap: 18px;
+  user-select: none;
+}
+.placeholder-icon {
+  width: 64px;
+  height: 64px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 18px;
+  color: rgba(6, 182, 212, 0.72);
+  background: rgba(6, 182, 212, 0.06);
+  border: 1px solid rgba(6, 182, 212, 0.18);
+  box-shadow: 0 0 24px rgba(6, 182, 212, 0.10),
+              inset 0 0 18px rgba(6, 182, 212, 0.06);
+}
+.placeholder-title {
+  font-size: 26px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: rgba(255, 255, 255, 0.94);
+}
+.placeholder-sub {
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.40);
+  text-align: center;
+  max-width: 360px;
+  line-height: 1.5;
+}
+
+
+/* ── Bottom nav — OpenHuman-style: icon-only inactive, active item
+   gets a sliding label. Compact pill, deliberate sleek not bulky. */
+.nav-dock {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 5px;
+  border-radius: 17px;
+  background: rgba(13, 17, 23, 0.70);
+  border: 1px solid rgba(255, 255, 255, 0.055);
+  /* 2026-06-09: blur trimmed 40px -> 18px. Visually
+     indistinguishable; the per-frame cost of backdrop-filter
+     scales with the radius squared. Nav dock stays the
+     signature "glass pill" — just cheaper to repaint. */
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  box-shadow:
+    0 10px 28px rgba(0, 0, 0, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.035);
+}
+
+.nav-item {
+  appearance: none;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  /* Row layout (icon + sliding label) instead of stacked column. */
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  /* Inactive items are icon-only. Square-ish padding around the icon. */
+  padding: 7px 9px;
+  border-radius: 12px;
+  color: rgba(255, 255, 255, 0.42);
+  font-family: inherit;
+  position: relative;
+  /* 2026-06-05: STRIPPED every layout-triggering property from
+     this transition. Previously animated padding, which forces
+     a reflow every frame on every nav-item during page swap —
+     the dominant cause of perceived jank on the SwiftShader
+     software-WebGL compositor. Now only paint-cost properties
+     animate (color / background / shadow / transform). The
+     active-item width change SNAPS instantly (CSS rule below
+     has no transition on its padding). */
+  transition:
+    color 160ms ease-out,
+    background 160ms ease-out,
+    box-shadow 200ms ease-out,
+    transform 140ms ease-out;
+}
+.nav-item:hover {
+  color: rgba(255, 255, 255, 0.78);
+  background: rgba(255, 255, 255, 0.04);
+}
+.nav-item:active {
+  transform: scale(0.95);
+}
+
+.nav-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* Icons are 20px (set in SVG). Wrapper sized to match — no
+     vertical padding so the dock stays compact. */
+  flex-shrink: 0;
+}
+.nav-icon svg { width: 18px; height: 18px; }
+
+/* 2026-06-05: REWROTE the label slide to use opacity + transform
+   ONLY. Previously animated max-width and margin-left — both
+   trigger layout reflow on every frame, which was the page-swap
+   jank source on Qt + SwiftShader.
+
+   How the no-layout-jank version works:
+   - The label's actual layout WIDTH changes via display: none
+     vs display: inline-block — but that's a SNAP, not a
+     transition. No frames spent interpolating width.
+   - The transition is purely visual: opacity + a small
+     translateX so the label fades in from the left as if it
+     "appears from behind the icon". Both opacity and transform
+     are pure compositor work, no layout cost.
+   - The .nav-item itself also snaps to its wider padding when
+     it goes .active (no transition on padding either — see
+     above). Snap is instantaneous, so visually the dock
+     re-shapes the moment you click; the label then fades in
+     over 120ms on top of the new shape. Reads as one fluid
+     swap because both happen within the same frame budget. */
+.nav-label {
+  display: none;
+  white-space: nowrap;
+  margin-left: 0;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: capitalize;
+  opacity: 0;
+  transform: translateX(-4px);
+  /* Opacity + transform are the ONLY animated properties. */
+  transition: opacity 140ms ease-out 30ms,
+              transform 140ms ease-out 30ms;
+}
+
+/* Active item: teal glow + wider padding (SNAPS, no transition)
+   + label appears. The active padding is fixed via this rule
+   alone — since the base .nav-item rule has no padding in its
+   transition list, switching the class snaps the padding
+   instantly. No layout work per frame. */
+.nav-item.active {
+  color: #6DE1FF;
+  background: rgba(6, 182, 212, 0.12);
+  padding: 7px 13px 7px 11px;
+  box-shadow:
+    0 0 0 1px rgba(6, 182, 212, 0.28),
+    0 0 16px rgba(6, 182, 212, 0.18),
+    inset 0 0 14px rgba(6, 182, 212, 0.045);
+}
+.nav-item.active .nav-label {
+  display: inline-block;
+  margin-left: 7px;       /* snap */
+  opacity: 1;             /* animates */
+  transform: translateX(0); /* animates */
+  color: #6DE1FF;
+}
+/* The underline-glow stays but tightens to match the smaller item. */
+.nav-item.active::after {
+  content: "";
+  position: absolute;
+  left: 28%;
+  right: 28%;
+  bottom: -2px;
+  height: 1.5px;
+  border-radius: 999px;
+  background: linear-gradient(90deg,
+              transparent,
+              rgba(109, 225, 255, 0.85),
+              transparent);
+  filter: blur(0.3px);
+}
+
+/* ──────────────────────────────────────────────────────────────
+   G's Mind — live orchestration view
+   ────────────────────────────────────────────────────────────── */
+
+/* Slide-in panel from the right. Visible from any page. Closed
+   = translated off-screen, hidden from screen readers. Open =
+   slid in. CSS transition only — pure opacity/transform, GPU
+   composited, matches the rest of the app's animation idiom. */
+.mind-panel {
+  position: fixed;
+  top: 56px;
+  right: 0;
+  bottom: 0;
+  width: 380px;
+  max-width: 92vw;
+  display: flex;
+  flex-direction: column;
+  z-index: 50;
+  background: linear-gradient(
+    180deg,
+    rgba(10, 14, 22, 0.92) 0%,
+    rgba(6, 8, 14, 0.96) 100%
+  );
+  border-left: 1px solid rgba(109, 225, 255, 0.10);
+  box-shadow: -28px 0 60px -10px rgba(0, 0, 0, 0.55);
+  /* 2026-06-09: dropped backdrop-filter: blur(28px). The mind
+     panel is 380px × viewport-height — blurring that on every
+     repaint was costing real fps even with GPU compositing.
+     The panel background is already 92%/96% alpha so visually
+     the lost blur isn't missed. Blur kept only on small chrome
+     (nav dock, status pills). */
+  transform: translate3d(110%, 0, 0);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    transform 320ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity   220ms ease-out;
+  will-change: transform, opacity;
+}
+.mind-panel.open {
+  transform: translate3d(0, 0, 0);
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.mind-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 18px 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.045);
+}
+.mind-title {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  color: rgba(109, 225, 255, 0.92);
+}
+.mind-pulse {
+  width: 8px; height: 8px;
+  border-radius: 999px;
+  background: #6DE1FF;
+  box-shadow: 0 0 12px rgba(109, 225, 255, 0.55);
+  animation: mind-pulse 1.4s ease-in-out infinite;
+}
+@keyframes mind-pulse {
+  0%, 100% { opacity: 0.45; transform: scale(0.85); }
+  50%      { opacity: 1.00; transform: scale(1.10); }
+}
+.mind-close {
+  background: transparent;
+  border: none;
+  color: rgba(255,255,255,0.45);
+  cursor: pointer;
+  padding: 4px 6px;
+  border-radius: 6px;
+  transition: color 160ms, background 160ms;
+}
+.mind-close:hover {
+  color: rgba(255,255,255,0.95);
+  background: rgba(255,255,255,0.06);
+}
+
+.mind-goal {
+  padding: 12px 18px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.mind-goal-label {
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  color: rgba(255,255,255,0.38);
+  text-transform: uppercase;
+}
+.mind-goal-text {
+  font-size: 13px;
+  color: rgba(255,255,255,0.92);
+  line-height: 1.45;
+}
+
+/* Mini flow-diagram pills — the named loop stages laid out
+   horizontally just below the goal. The active stage glows
+   teal; visited stages stay muted; the SOLVE_AND_EXTEND pill
+   gets a purple tint when it fires. Lights up like the user's
+   flow diagram, in real time. */
+.mind-flow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 10px 18px 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+}
+.flow-pill {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.025);
+  color: rgba(255, 255, 255, 0.32);
+  border: 1px solid rgba(255, 255, 255, 0.04);
+  transition: all 240ms cubic-bezier(0.16, 1, 0.3, 1);
+  white-space: nowrap;
+}
+.flow-arrow {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.18);
+  user-select: none;
+}
+.flow-arrow-down {
+  color: rgba(192, 132, 252, 0.42);
+}
+/* Visited but not currently active — green dim */
+.flow-pill.visited {
+  background: rgba(74, 222, 128, 0.08);
+  color: rgba(74, 222, 128, 0.78);
+  border-color: rgba(74, 222, 128, 0.14);
+}
+/* Currently active — teal glow, slightly larger */
+.flow-pill.active {
+  background: rgba(109, 225, 255, 0.16);
+  color: #6DE1FF;
+  border-color: rgba(109, 225, 255, 0.45);
+  box-shadow:
+    0 0 0 1px rgba(109, 225, 255, 0.30),
+    0 0 12px rgba(109, 225, 255, 0.22);
+  transform: scale(1.05);
+}
+/* Solve-and-extend gets a purple tint when active */
+.flow-pill.flow-pill-extend.active {
+  background: rgba(192, 132, 252, 0.18);
+  color: #E2C9FF;
+  border-color: rgba(192, 132, 252, 0.50);
+  box-shadow:
+    0 0 0 1px rgba(192, 132, 252, 0.35),
+    0 0 14px rgba(192, 132, 252, 0.30);
+}
+/* Failure on a pill — red */
+.flow-pill.failed {
+  background: rgba(248, 113, 113, 0.10);
+  color: rgba(248, 113, 113, 0.92);
+  border-color: rgba(248, 113, 113, 0.30);
+}
+/* Done — green amplified */
+.flow-pill-done.active {
+  background: rgba(74, 222, 128, 0.16);
+  color: #4ADE80;
+  border-color: rgba(74, 222, 128, 0.45);
+  box-shadow:
+    0 0 0 1px rgba(74, 222, 128, 0.30),
+    0 0 14px rgba(74, 222, 128, 0.32);
+}
+
+/* Footer skill counter — shows "🔧 N new skills" when SAVE_SKILL
+   has fired in the current run. Animated golden glow on update. */
+.mind-skill-count {
+  margin-left: 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    rgba(192,132,252,0.16),
+    rgba(240,183,74,0.16)
+  );
+  border: 1px solid rgba(240,183,74,0.30);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: rgba(255, 232, 196, 0.95);
+  text-transform: none;
+}
+.mind-skill-count.bump {
+  animation: skill-count-pulse 800ms ease-out;
+}
+@keyframes skill-count-pulse {
+  0%   { transform: scale(1.00); box-shadow: 0 0 0 rgba(240,183,74,0.0); }
+  35%  { transform: scale(1.18); box-shadow: 0 0 18px rgba(240,183,74,0.55); }
+  100% { transform: scale(1.00); box-shadow: 0 0 0 rgba(240,183,74,0.0); }
+}
+
+/* Amplified skill-built badge — gold gradient, animated entry. */
+.stage-skill-badge {
+  animation: skill-badge-in 520ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+@keyframes skill-badge-in {
+  0%   { transform: translateY(-4px) scale(0.92); opacity: 0; }
+  60%  { transform: translateY(0)    scale(1.04); opacity: 1;
+         box-shadow: 0 0 22px rgba(240,183,74,0.40); }
+  100% { transform: translateY(0)    scale(1.00); opacity: 1;
+         box-shadow: 0 0 0 rgba(0,0,0,0); }
+}
+
+
+.mind-stages {
+  flex: 1 1 auto;
+  list-style: none;
+  margin: 0;
+  padding: 14px 18px 24px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(109,225,255,0.18) transparent;
+}
+.mind-stages::-webkit-scrollbar { width: 6px; }
+.mind-stages::-webkit-scrollbar-thumb {
+  background: rgba(109,225,255,0.18);
+  border-radius: 999px;
+}
+
+/* One stage card. Status drives the left-edge accent color +
+   icon. Cards stack vertically; consecutive cards of the same
+   stage NAME are coalesced (we update the existing one rather
+   than appending a duplicate). */
+.mind-stage {
+  position: relative;
+  padding: 10px 12px 10px 14px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  transform: translateY(4px);
+  opacity: 0;
+  animation: stage-in 280ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+@keyframes stage-in {
+  to { transform: translateY(0); opacity: 1; }
+}
+
+/* Vertical left-edge bar — the status color */
+.mind-stage::before {
+  content: "";
+  position: absolute;
+  left: 0; top: 8px; bottom: 8px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: rgba(255,255,255,0.12);
+  transition: background 200ms;
+}
+.mind-stage[data-status="thinking"]::before { background: #6DE1FF; }
+.mind-stage[data-status="acting"]::before   { background: #F0B74A; }
+.mind-stage[data-status="success"]::before  { background: #4ADE80; }
+.mind-stage[data-status="failure"]::before  { background: #F87171; }
+.mind-stage[data-status="retrying"]::before { background: #FBBF24; }
+.mind-stage[data-status="extending"]::before{ background: #C084FC; }
+.mind-stage[data-status="asking_key"]::before { background: #F472B6; }
+
+/* Header row: stage name + status pill */
+.stage-row1 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.stage-name {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  color: rgba(255,255,255,0.78);
+  text-transform: uppercase;
+}
+.stage-status {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255,255,255,0.04);
+  color: rgba(255,255,255,0.55);
+}
+.mind-stage[data-status="thinking"] .stage-status {
+  color: #6DE1FF; background: rgba(109,225,255,0.10);
+  animation: stage-pulse 1.4s ease-in-out infinite;
+}
+.mind-stage[data-status="acting"] .stage-status {
+  color: #F0B74A; background: rgba(240,183,74,0.10);
+  animation: stage-pulse 1.4s ease-in-out infinite;
+}
+.mind-stage[data-status="success"] .stage-status {
+  color: #4ADE80; background: rgba(74,222,128,0.10);
+}
+.mind-stage[data-status="failure"] .stage-status {
+  color: #F87171; background: rgba(248,113,113,0.10);
+}
+.mind-stage[data-status="retrying"] .stage-status {
+  color: #FBBF24; background: rgba(251,191,36,0.10);
+  animation: stage-pulse 1.4s ease-in-out infinite;
+}
+.mind-stage[data-status="extending"] .stage-status {
+  color: #C084FC; background: rgba(192,132,252,0.10);
+  animation: stage-pulse 1.4s ease-in-out infinite;
+}
+.mind-stage[data-status="asking_key"] .stage-status {
+  color: #F472B6; background: rgba(244,114,182,0.10);
+  animation: stage-pulse 1.4s ease-in-out infinite;
+}
+@keyframes stage-pulse {
+  0%, 100% { opacity: 0.7; }
+  50%      { opacity: 1.0; }
+}
+
+.stage-reasoning {
+  font-size: 12px;
+  line-height: 1.45;
+  color: rgba(255,255,255,0.82);
+  margin: 3px 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.stage-meta {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+  flex-wrap: wrap;
+}
+.stage-meta-chip {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(109,225,255,0.06);
+  border: 1px solid rgba(109,225,255,0.12);
+  color: rgba(109,225,255,0.82);
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+.stage-meta-chip.failure {
+  background: rgba(248,113,113,0.06);
+  border-color: rgba(248,113,113,0.18);
+  color: rgba(248,113,113,0.92);
+}
+
+/* Retry loop-back: a thin arrow that points UP at the previous
+   step's card to visualize "back to solve & extend". */
+.mind-stage[data-status="retrying"] .stage-loopback {
+  display: block;
+}
+.stage-loopback {
+  display: none;
+  position: absolute;
+  left: -2px;
+  top: -14px;
+  font-size: 16px;
+  color: #FBBF24;
+  text-shadow: 0 0 8px rgba(251,191,36,0.5);
+  animation: loopback-bob 1.2s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes loopback-bob {
+  0%, 100% { transform: translateY(0); opacity: 0.7; }
+  50%      { transform: translateY(-3px); opacity: 1.0; }
+}
+
+/* Skill badge — distinct callout when a new capability is built
+   or saved (SAVE_SKILL / SOLVE_AND_EXTEND with skill_built). */
+.stage-skill-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 6px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    rgba(192,132,252,0.18),
+    rgba(109,225,255,0.18)
+  );
+  border: 1px solid rgba(192,132,252,0.30);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(232, 210, 255, 0.95);
+}
+
+.mind-footer {
+  padding: 10px 18px 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.04);
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  color: rgba(255,255,255,0.35);
+  text-transform: uppercase;
+}
+
+/* Floating reopen button (top-right) — shows when panel is
+   closed AND there's content to show. Pulses while a run is
+   active and the panel is hidden. */
+.mind-reopen {
+  position: fixed;
+  top: 16px;
+  right: 18px;
+  z-index: 40;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: rgba(13, 17, 23, 0.78);
+  border: 1px solid rgba(109,225,255,0.18);
+  color: rgba(109,225,255,0.82);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  opacity: 0;
+  transform: scale(0.9);
+  pointer-events: none;
+  transition: opacity 200ms, transform 220ms cubic-bezier(0.16, 1, 0.3, 1),
+              background 160ms;
+}
+.mind-reopen.visible {
+  opacity: 1;
+  transform: scale(1);
+  pointer-events: auto;
+}
+.mind-reopen:hover {
+  background: rgba(20, 28, 38, 0.92);
+  color: #6DE1FF;
+}
+.mind-reopen.active {
+  box-shadow:
+    0 0 0 1px rgba(109,225,255,0.35),
+    0 0 14px rgba(109,225,255,0.30);
+}
+.mind-reopen-badge {
+  position: absolute;
+  top: -3px; right: -3px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #F0B74A;
+  color: #1c1300;
+  font-size: 9px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+
+/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+   The Vault — G's persistent record of tasks + self-built
+   skills. Same dark/teal idiom as the Mind panel, slightly
+   different spacing because this is a scrollable page rather
+   than a side panel.
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+
+.vault-page {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 24px 32px 32px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(109,225,255,0.18) transparent;
+}
+.vault-page::-webkit-scrollbar { width: 7px; }
+.vault-page::-webkit-scrollbar-thumb {
+  background: rgba(109,225,255,0.18);
+  border-radius: 999px;
+}
+
+.vault-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  margin-bottom: 28px;
+  flex-wrap: wrap;
+}
+.vault-title-row {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+}
+.vault-title {
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: 0.20em;
+  color: rgba(109,225,255,0.92);
+}
+.vault-sub {
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  color: rgba(255,255,255,0.42);
+}
+.vault-summary-chips {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.vault-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: rgba(255,255,255,0.74);
+}
+.vault-chip-icon {
+  font-size: 13px;
+  line-height: 1;
+}
+.vault-chip-label {
+  color: rgba(255,255,255,0.42);
+  font-size: 10px;
+  letter-spacing: 0.10em;
+  text-transform: uppercase;
+}
+.vault-chip-skills {
+  background: linear-gradient(90deg,
+    rgba(240,183,74,0.10),
+    rgba(192,132,252,0.10));
+  border-color: rgba(240,183,74,0.22);
+}
+.vault-chip-runs {
+  background: rgba(109,225,255,0.08);
+  border-color: rgba(109,225,255,0.18);
+  color: rgba(109,225,255,0.95);
+}
+.vault-chip-retries {
+  background: rgba(251,191,36,0.06);
+  border-color: rgba(251,191,36,0.18);
+  color: rgba(251,191,36,0.95);
+}
+
+/* Section heading rows ("Skills G built itself" / "Task history") */
+.vault-section {
+  margin-bottom: 36px;
+}
+.vault-section-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: rgba(255,255,255,0.72);
+  margin: 0 0 14px;
+}
+.vault-section-bar {
+  width: 3px;
+  height: 14px;
+  border-radius: 3px;
+  background: linear-gradient(180deg, #6DE1FF, rgba(109,225,255,0.4));
+}
+.vault-section-count {
+  margin-left: auto;
+  font-size: 10px;
+  color: rgba(255,255,255,0.35);
+  letter-spacing: 0.10em;
+  text-transform: lowercase;
+  font-weight: 600;
+}
+
+/* ── Skills grid ────────────────────────────────────────────── */
+.vault-skills-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 12px;
+}
+.vault-skill-card {
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: linear-gradient(160deg,
+    rgba(192,132,252,0.05) 0%,
+    rgba(240,183,74,0.04) 50%,
+    rgba(255,255,255,0.02) 100%);
+  border: 1px solid rgba(240,183,74,0.18);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1),
+              border-color 220ms ease;
+}
+.vault-skill-card:hover {
+  transform: translateY(-1px);
+  border-color: rgba(240,183,74,0.32);
+}
+.vault-skill-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.vault-skill-icon { font-size: 14px; }
+.vault-skill-name {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: rgba(255, 232, 196, 0.96);
+  flex: 1;
+  word-break: break-all;
+}
+.vault-skill-when {
+  font-size: 10px;
+  color: rgba(255,255,255,0.40);
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+.vault-skill-desc {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: rgba(255,255,255,0.78);
+}
+.vault-skill-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 4px;
+}
+.vault-skill-rationale {
+  font-size: 11px;
+  font-style: italic;
+  color: rgba(255,255,255,0.48);
+}
+.vault-skill-keys {
+  font-size: 10px;
+  color: rgba(244, 114, 182, 0.92);
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+
+/* ── Task history list ──────────────────────────────────────── */
+.vault-runs-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.vault-run {
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  border-radius: 11px;
+  overflow: hidden;
+  transition: border-color 200ms ease, background 200ms ease;
+}
+.vault-run:hover {
+  border-color: rgba(109,225,255,0.18);
+}
+.vault-run.expanded {
+  background: rgba(255, 255, 255, 0.035);
+  border-color: rgba(109,225,255,0.22);
+}
+.vault-run-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  background: transparent;
+  border: none;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+  font-family: inherit;
+  transition: background 160ms ease;
+}
+.vault-run-head:hover {
+  background: rgba(255, 255, 255, 0.025);
+}
+.vault-run-arrow {
+  font-size: 11px;
+  color: rgba(255,255,255,0.40);
+  transition: transform 200ms ease;
+  width: 12px;
+  text-align: center;
+}
+.vault-run.expanded .vault-run-arrow {
+  transform: rotate(90deg);
+  color: #6DE1FF;
+}
+.vault-run-goal {
+  flex: 1;
+  font-size: 13.5px;
+  color: rgba(255,255,255,0.92);
+  line-height: 1.35;
+  font-weight: 500;
+  word-break: break-word;
+}
+.vault-run-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  font-size: 10px;
+}
+.vault-run-status {
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-weight: 700;
+  letter-spacing: 0.10em;
+  text-transform: uppercase;
+  font-size: 9.5px;
+}
+.vault-run-status.status-success {
+  background: rgba(74,222,128,0.12);
+  color: #4ADE80;
+  border: 1px solid rgba(74,222,128,0.22);
+}
+.vault-run-status.status-failure {
+  background: rgba(248,113,113,0.12);
+  color: #F87171;
+  border: 1px solid rgba(248,113,113,0.24);
+}
+.vault-run-status.status-incomplete {
+  background: rgba(251,191,36,0.10);
+  color: #FBBF24;
+  border: 1px solid rgba(251,191,36,0.22);
+}
+.vault-run-when {
+  font-size: 10px;
+  color: rgba(255,255,255,0.42);
+  letter-spacing: 0.04em;
+}
+.vault-chip-mini {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.vault-chip-mini-skill {
+  background: linear-gradient(90deg,
+    rgba(192,132,252,0.18),
+    rgba(240,183,74,0.18));
+  border: 1px solid rgba(240,183,74,0.30);
+  color: rgba(255, 232, 196, 0.96);
+}
+.vault-chip-mini-retry {
+  background: rgba(251,191,36,0.14);
+  border: 1px solid rgba(251,191,36,0.30);
+  color: #FBBF24;
+}
+
+.vault-run-body {
+  padding: 6px 18px 18px 18px;
+  border-top: 1px solid rgba(255, 255, 255, 0.04);
+  background: rgba(0, 0, 0, 0.18);
+}
+.vault-loading {
+  padding: 14px 0;
+  font-size: 12px;
+  color: rgba(255,255,255,0.4);
+  font-style: italic;
+}
+
+/* ── Replay (full stage stream for a single run) ────────────── */
+.replay-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+}
+.replay-stage {
+  position: relative;
+  padding: 10px 12px 10px 14px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid rgba(255, 255, 255, 0.04);
+}
+.replay-stage::before {
+  content: "";
+  position: absolute;
+  left: 0; top: 8px; bottom: 8px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: rgba(255,255,255,0.12);
+}
+.replay-stage[data-status="thinking"]::before { background: #6DE1FF; }
+.replay-stage[data-status="acting"]::before   { background: #F0B74A; }
+.replay-stage[data-status="success"]::before  { background: #4ADE80; }
+.replay-stage[data-status="failure"]::before  { background: #F87171; }
+.replay-stage[data-status="retrying"]::before { background: #FBBF24; }
+.replay-stage[data-status="extending"]::before{ background: #C084FC; }
+.replay-stage[data-stage="RETRY"] {
+  border-color: rgba(251, 191, 36, 0.32);
+  background: linear-gradient(90deg,
+    rgba(251,191,36,0.06),
+    rgba(255,255,255,0.025));
+}
+.replay-stage[data-stage="SAVE_SKILL"] {
+  border-color: rgba(240,183,74,0.38);
+  background: linear-gradient(90deg,
+    rgba(192,132,252,0.08),
+    rgba(240,183,74,0.06));
+}
+.replay-loopback {
+  display: inline-block;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.10em;
+  color: #FBBF24;
+  margin-bottom: 4px;
+  text-transform: uppercase;
+}
+.replay-stage-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.replay-stage-name {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: rgba(255,255,255,0.80);
+}
+.replay-stage-status {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(255,255,255,0.04);
+  color: rgba(255,255,255,0.55);
+}
+.replay-stage[data-status="success"]  .replay-stage-status { color: #4ADE80; background: rgba(74,222,128,0.10); }
+.replay-stage[data-status="failure"]  .replay-stage-status { color: #F87171; background: rgba(248,113,113,0.10); }
+.replay-stage[data-status="retrying"] .replay-stage-status { color: #FBBF24; background: rgba(251,191,36,0.10); }
+.replay-stage[data-status="acting"]   .replay-stage-status { color: #F0B74A; background: rgba(240,183,74,0.10); }
+.replay-stage[data-status="thinking"] .replay-stage-status { color: #6DE1FF; background: rgba(109,225,255,0.10); }
+.replay-stage[data-status="extending"].replay-stage-status { color: #C084FC; background: rgba(192,132,252,0.10); }
+.replay-reasoning {
+  font-size: 12px;
+  line-height: 1.45;
+  color: rgba(255,255,255,0.82);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.replay-meta {
+  display: flex;
+  gap: 7px;
+  margin-top: 6px;
+  flex-wrap: wrap;
+}
+.replay-chip {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(109,225,255,0.06);
+  border: 1px solid rgba(109,225,255,0.12);
+  color: rgba(109,225,255,0.82);
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+.replay-chip-fail {
+  background: rgba(248,113,113,0.06);
+  border-color: rgba(248,113,113,0.18);
+  color: rgba(248,113,113,0.92);
+}
+.replay-skill-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: linear-gradient(90deg,
+    rgba(192,132,252,0.20),
+    rgba(240,183,74,0.20));
+  border: 1px solid rgba(240,183,74,0.30);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(255, 232, 196, 0.96);
+}
+
+/* Inline mention of a stage name in prose */
+.vault-inline-stage {
+  display: inline;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(192,132,252,0.12);
+  color: #E2C9FF;
+  font-size: 0.92em;
+  letter-spacing: 0.04em;
+  font-weight: 700;
+}
+.vault-empty {
+  padding: 16px 0;
+  font-size: 13px;
+  color: rgba(255,255,255,0.48);
+  line-height: 1.5;
+}
+
+
+/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+   Provenance graph — tab inside Vault run rows
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+
+.vault-tabs {
+  display: flex;
+  gap: 4px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  margin-bottom: 12px;
+}
+.vault-tab {
+  background: transparent;
+  border: 1px solid transparent;
+  padding: 6px 14px;
+  border-radius: 8px;
+  color: rgba(255, 255, 255, 0.50);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.10em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: color 160ms ease, background 160ms ease,
+              border-color 160ms ease;
+}
+.vault-tab:hover {
+  color: rgba(255, 255, 255, 0.85);
+  background: rgba(255, 255, 255, 0.03);
+}
+.vault-tab.active {
+  color: #6DE1FF;
+  background: rgba(109, 225, 255, 0.10);
+  border-color: rgba(109, 225, 255, 0.30);
+  box-shadow: 0 0 12px rgba(109,225,255,0.15);
+}
+.vault-tab-body[data-tab="provenance"] {
+  padding-top: 4px;
+}
+
+.prov-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-bottom: 12px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.035);
+}
+.prov-legend-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  font-size: 10px;
+  color: rgba(255, 255, 255, 0.74);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+.prov-legend-dot {
+  width: 9px; height: 9px;
+  border-radius: 999px;
+}
+
+.prov-wrap {
+  display: flex;
+  gap: 12px;
+  min-height: 460px;
+  align-items: stretch;
+}
+.prov-canvas {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 460px;
+  border-radius: 10px;
+  background:
+    radial-gradient(ellipse at 50% 20%,
+      rgba(56, 98, 122, 0.08) 0%, transparent 65%),
+    rgba(6, 8, 14, 0.5);
+  border: 1px solid rgba(109,225,255,0.10);
+  overflow: hidden;
+}
+/* vis-network renders into a <div> inside; keep its canvas
+   smooth on retina */
+.prov-canvas canvas { display: block; }
+
+.prov-detail {
+  flex: 0 0 260px;
+  background: rgba(13, 17, 23, 0.55);
+  border: 1px solid rgba(109,225,255,0.10);
+  border-radius: 10px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 460px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(109,225,255,0.20) transparent;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.prov-detail::-webkit-scrollbar { width: 6px; }
+.prov-detail::-webkit-scrollbar-thumb {
+  background: rgba(109,225,255,0.20);
+  border-radius: 999px;
+}
+.prov-detail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+}
+.prov-detail-title {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: rgba(109,225,255,0.95);
+}
+.prov-detail-close {
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  color: rgba(255,255,255,0.45);
+  font-size: 16px;
+  line-height: 1;
+  padding: 0 4px;
+}
+.prov-detail-close:hover {
+  color: rgba(255,255,255,0.95);
+}
+.prov-detail-body { display: flex; flex-direction: column; gap: 8px; }
+
+.prov-detail-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.prov-detail-k {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.42);
+}
+.prov-detail-v {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.92);
+  word-break: break-word;
+}
+.prov-detail-goal {
+  font-size: 13px;
+  color: rgba(255,255,255,0.92);
+  line-height: 1.5;
+}
+.prov-detail-note {
+  margin-top: 4px;
+  font-size: 11px;
+  color: rgba(255,255,255,0.55);
+  font-style: italic;
+  line-height: 1.5;
+  padding: 8px 10px;
+  background: rgba(240,183,74,0.05);
+  border: 1px solid rgba(240,183,74,0.12);
+  border-radius: 8px;
+}
+.prov-mono {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 11.5px;
+}
+.prov-italic { font-style: italic; }
+.prov-link {
+  color: #6DE1FF;
+  text-decoration: none;
+  border-bottom: 1px solid rgba(109,225,255,0.35);
+}
+.prov-link:hover { border-bottom-color: #6DE1FF; }
+.prov-fail { color: #F87171; }
+
+
+/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+   Human-in-the-loop pause widget
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+.human-pause {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: linear-gradient(180deg,
+    rgba(240, 183, 74, 0.06) 0%,
+    rgba(240, 183, 74, 0.02) 100%);
+  border: 1px solid rgba(240, 183, 74, 0.40);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  animation: humanPauseIn 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.human-pause.locked {
+  opacity: 0.65;
+  pointer-events: none;
+  border-color: rgba(109, 225, 255, 0.36);
+}
+@keyframes humanPauseIn {
+  from { opacity: 0; transform: translateY(-4px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.human-pause-banner {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.human-pause-dot {
+  width: 7px; height: 7px;
+  border-radius: 999px;
+  background: #F0B74A;
+  box-shadow: 0 0 9px rgba(240, 183, 74, 0.85);
+  animation: pulseDot 1.1s ease-in-out infinite;
+}
+@keyframes pulseDot {
+  0%, 100% { opacity: 0.55; transform: scale(0.9); }
+  50%      { opacity: 1.00; transform: scale(1.10); }
+}
+.human-pause-label {
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.20em;
+  text-transform: uppercase;
+  color: #F0B74A;
+}
+.human-pause-reason {
+  font-size: 12.5px;
+  color: rgba(255, 255, 255, 0.92);
+  line-height: 1.45;
+}
+.human-pause-context {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.62);
+  line-height: 1.4;
+}
+.human-pause-context code {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 11px;
+  background: rgba(255, 255, 255, 0.06);
+  padding: 1px 5px;
+  border-radius: 4px;
+  color: rgba(255, 232, 196, 0.92);
+}
+.human-pause-text,
+.human-pause-keyinput {
+  width: 100%;
+  background: rgba(0, 0, 0, 0.32);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  border-radius: 7px;
+  color: rgba(255, 255, 255, 0.92);
+  padding: 7px 10px;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.45;
+  resize: vertical;
+  outline: none;
+  transition: border-color 160ms ease;
+}
+.human-pause-text:focus,
+.human-pause-keyinput:focus {
+  border-color: #6DE1FF;
+  background: rgba(0, 0, 0, 0.44);
+}
+.human-pause-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+.human-pause-btn {
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 7px;
+  padding: 6px 12px;
+  color: rgba(255, 255, 255, 0.78);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease,
+              color 140ms ease;
+}
+.human-pause-btn:hover {
+  background: rgba(255, 255, 255, 0.04);
+  border-color: rgba(255, 255, 255, 0.26);
+  color: #FFFFFF;
+}
+.human-pause-btn-giveup:hover {
+  border-color: rgba(248, 113, 113, 0.65);
+  color: #F87171;
+}
+.human-pause-btn-help {
+  background: rgba(109, 225, 255, 0.10);
+  border-color: rgba(109, 225, 255, 0.40);
+  color: #6DE1FF;
+}
+.human-pause-btn-help:hover {
+  background: rgba(109, 225, 255, 0.18);
+  border-color: #6DE1FF;
+}
+.human-pause-btn-key {
+  background: rgba(240, 183, 74, 0.12);
+  border-color: rgba(240, 183, 74, 0.40);
+  color: #F0B74A;
+}
+.human-pause-btn-key:hover {
+  background: rgba(240, 183, 74, 0.22);
+  border-color: #F0B74A;
+}
+.human-pause-status {
+  font-size: 10.5px;
+  color: rgba(109, 225, 255, 0.85);
+  font-style: italic;
+  text-align: right;
+}
+
+
+/* ── Hover lift on cards ───────────────────────────────────── */
+.msg-card { transition: opacity 300ms ease; }
+
+/* ── Typing indicator ──────────────────────────────────────── */
+.typing-dot {
+  display:       inline-block;
+  width:         5px;
+  height:        5px;
+  border-radius: 50%;
+  background:    rgba(255,255,255,0.5);
+  margin:        0 2px;
+  animation:     typing 1.2s ease-in-out infinite;
+}
+.typing-dot:nth-child(2) { animation-delay: 0.2s; }
+.typing-dot:nth-child(3) { animation-delay: 0.4s; }
+@keyframes typing {
+  0%, 80%, 100% { transform: scale(1);    opacity: 0.5; }
+  40%            { transform: scale(1.4); opacity: 1;   }
+}
+
+/* ── KNOWLEDGE page ─────────────────────────────────────────────
+   Persistent RAG store. Layout mirrors the Vault page (same
+   dark-cyan card aesthetic) — title row + summary chips header,
+   then a wide ingest panel, then a list of source cards that
+   expand on click. The ingest panel's drop zone uses a dashed
+   border that glows on dragover. */
+.knowledge-page {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 24px 32px 32px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(109,225,255,0.18) transparent;
+}
+.knowledge-page::-webkit-scrollbar { width: 7px; }
+.knowledge-page::-webkit-scrollbar-thumb {
+  background: rgba(109,225,255,0.18);
+  border-radius: 999px;
+}
+.knowledge-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  margin-bottom: 24px;
+  flex-wrap: wrap;
+}
+.knowledge-title-row {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+}
+.knowledge-title {
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: 0.20em;
+  color: rgba(109,225,255,0.92);
+}
+.knowledge-sub {
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  color: rgba(255,255,255,0.42);
+}
+.knowledge-summary-chips {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.knowledge-chip {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 7px 14px;
+  border-radius: 8px;
+  background: rgba(109,225,255,0.05);
+  border: 1px solid rgba(109,225,255,0.16);
+  min-width: 70px;
+}
+.knowledge-chip-num {
+  font-size: 16px;
+  font-weight: 700;
+  color: rgba(109,225,255,0.96);
+  letter-spacing: 0.02em;
+}
+.knowledge-chip-label {
+  font-size: 9px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgba(255,255,255,0.40);
+}
+
+/* ── Ingest panel ── */
+.knowledge-ingest {
+  margin-bottom: 28px;
+}
+.knowledge-ingest-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px;
+}
+.knowledge-drop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 36px 24px;
+  border: 2px dashed rgba(109,225,255,0.22);
+  border-radius: 12px;
+  background: rgba(109,225,255,0.02);
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+  text-align: center;
+}
+.knowledge-drop:hover, .knowledge-drop.dragging {
+  background: rgba(109,225,255,0.08);
+  border-color: rgba(109,225,255,0.55);
+}
+.knowledge-drop-icon {
+  font-size: 26px;
+  font-weight: 700;
+  color: rgba(109,225,255,0.78);
+  width: 42px;
+  height: 42px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: rgba(109,225,255,0.10);
+  border: 1px solid rgba(109,225,255,0.32);
+}
+.knowledge-drop-text {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+.knowledge-drop-text strong {
+  color: rgba(255,255,255,0.86);
+  letter-spacing: 0.04em;
+  font-size: 13px;
+}
+.knowledge-drop-hint {
+  color: rgba(255,255,255,0.42);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+}
+.knowledge-ingest-side {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.knowledge-paste-block, .knowledge-url-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  border-radius: 10px;
+  background: rgba(255,255,255,0.02);
+  border: 1px solid rgba(255,255,255,0.05);
+}
+.knowledge-paste-block input,
+.knowledge-paste-block textarea,
+.knowledge-url-block input {
+  padding: 8px 11px;
+  border-radius: 7px;
+  background: rgba(0,0,0,0.18);
+  border: 1px solid rgba(255,255,255,0.07);
+  color: rgba(255,255,255,0.88);
+  font-family: inherit;
+  font-size: 12px;
+  letter-spacing: 0.01em;
+  outline: none;
+  transition: border-color 0.15s ease;
+}
+.knowledge-paste-block textarea {
+  resize: vertical;
+  min-height: 64px;
+  font-family: ui-monospace, "JetBrains Mono", monospace;
+}
+.knowledge-paste-block input:focus,
+.knowledge-paste-block textarea:focus,
+.knowledge-url-block input:focus {
+  border-color: rgba(109,225,255,0.42);
+}
+.knowledge-btn {
+  align-self: flex-end;
+  padding: 6px 14px;
+  border-radius: 7px;
+  background: rgba(109,225,255,0.12);
+  border: 1px solid rgba(109,225,255,0.32);
+  color: rgba(109,225,255,0.95);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+.knowledge-btn:hover {
+  background: rgba(109,225,255,0.22);
+}
+
+/* ── Live progress pill ── */
+.knowledge-progress {
+  margin-top: 14px;
+  min-height: 0;
+}
+.knowledge-progress-pill {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: rgba(255,255,255,0.03);
+  border: 1px solid rgba(255,255,255,0.08);
+  font-size: 12px;
+  animation: knowledgePillIn 0.18s ease-out;
+}
+.knowledge-progress-title {
+  color: rgba(255,255,255,0.86);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+.knowledge-progress-label {
+  color: rgba(255,255,255,0.62);
+  letter-spacing: 0.02em;
+}
+.knowledge-progress-running {
+  border-color: rgba(109,225,255,0.32);
+  background: rgba(109,225,255,0.06);
+}
+.knowledge-progress-success {
+  border-color: rgba(34,197,94,0.32);
+  background: rgba(34,197,94,0.06);
+}
+.knowledge-progress-error {
+  border-color: rgba(251,113,133,0.42);
+  background: rgba(251,113,133,0.08);
+  color: rgba(251,113,133,0.95);
+  padding: 8px 14px;
+  border-radius: 8px;
+  border: 1px solid;
+  font-size: 12px;
+}
+.knowledge-key-warning {
+  margin-top: 14px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: rgba(251,191,36,0.06);
+  border: 1px solid rgba(251,191,36,0.32);
+  color: rgba(251,191,36,0.92);
+  font-size: 12px;
+  letter-spacing: 0.02em;
+}
+.knowledge-key-warning code {
+  background: rgba(0,0,0,0.30);
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-family: ui-monospace, "JetBrains Mono", monospace;
+  font-size: 11px;
+  color: rgba(251,191,36,0.95);
+}
+@keyframes knowledgePillIn {
+  from { opacity: 0; transform: translateY(-3px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* ── Sources list ── */
+.knowledge-sources {
+  margin-top: 8px;
+}
+.knowledge-section-header {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.knowledge-section-title {
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgba(255,255,255,0.55);
+}
+.knowledge-section-hint {
+  font-size: 11px;
+  color: rgba(255,255,255,0.30);
+  letter-spacing: 0.04em;
+}
+.knowledge-sources-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.knowledge-empty {
+  padding: 14px 18px;
+  border-radius: 8px;
+  background: rgba(255,255,255,0.02);
+  border: 1px dashed rgba(255,255,255,0.08);
+  color: rgba(255,255,255,0.40);
+  font-size: 12px;
+  font-style: italic;
+}
+.knowledge-source-card {
+  border-radius: 10px;
+  background: rgba(255,255,255,0.025);
+  border: 1px solid rgba(255,255,255,0.06);
+  overflow: hidden;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.knowledge-source-card:hover {
+  background: rgba(109,225,255,0.04);
+  border-color: rgba(109,225,255,0.20);
+}
+.knowledge-source-card.open {
+  background: rgba(109,225,255,0.05);
+  border-color: rgba(109,225,255,0.30);
+}
+.knowledge-source-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  cursor: pointer;
+}
+.knowledge-source-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+}
+.knowledge-source-delete {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  background: transparent;
+  border: 1px solid rgba(255,255,255,0.06);
+  color: rgba(255,255,255,0.42);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  flex-shrink: 0;
+}
+.knowledge-source-delete:hover {
+  background: rgba(251,113,133,0.10);
+  color: rgba(251,113,133,0.95);
+  border-color: rgba(251,113,133,0.42);
+}
+.knowledge-source-title {
+  font-size: 13px;
+  color: rgba(255,255,255,0.92);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+.knowledge-source-meta {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: rgba(255,255,255,0.45);
+  letter-spacing: 0.02em;
+}
+.knowledge-source-type {
+  text-transform: uppercase;
+  letter-spacing: 0.10em;
+  color: rgba(109,225,255,0.65);
+  font-size: 10px;
+}
+.knowledge-source-counts {
+  color: rgba(255,255,255,0.62);
+}
+.knowledge-status {
+  padding: 1px 6px;
+  border-radius: 3px;
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.knowledge-status-ingesting {
+  background: rgba(251,191,36,0.18);
+  color: rgba(251,191,36,0.96);
+}
+.knowledge-status-failed {
+  background: rgba(251,113,133,0.18);
+  color: rgba(251,113,133,0.96);
+}
+.knowledge-source-detail {
+  padding: 8px 16px 14px;
+  border-top: 1px solid rgba(255,255,255,0.05);
+  background: rgba(0,0,0,0.10);
+  max-height: 360px;
+  overflow-y: auto;
+}
+.knowledge-detail-meta {
+  font-size: 11px;
+  color: rgba(255,255,255,0.40);
+  letter-spacing: 0.02em;
+  margin-bottom: 8px;
+  word-break: break-all;
+}
+.knowledge-detail-loading,
+.knowledge-detail-empty {
+  font-size: 12px;
+  color: rgba(255,255,255,0.50);
+  font-style: italic;
+  padding: 8px 0;
+}
+.knowledge-chunk {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: rgba(255,255,255,0.02);
+  border: 1px solid rgba(255,255,255,0.04);
+}
+.knowledge-chunk-head {
+  display: flex;
+  gap: 12px;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: rgba(255,255,255,0.42);
+  margin-bottom: 4px;
+}
+.knowledge-chunk-idx { color: rgba(109,225,255,0.78); }
+.knowledge-chunk-kind { text-transform: uppercase; }
+.knowledge-chunk-text {
+  font-size: 12px;
+  color: rgba(255,255,255,0.78);
+  white-space: pre-wrap;
+  line-height: 1.45;
+  font-family: ui-monospace, "JetBrains Mono", monospace;
+}
+
+/* ── SETTINGS page ─────────────────────────────────────────────
+   Settings + toggles — matches the Vault/Knowledge aesthetic. */
+.settings-page {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 24px 32px 32px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(109,225,255,0.18) transparent;
+}
+.settings-header {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  margin-bottom: 28px;
+}
+.settings-title {
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: 0.20em;
+  color: rgba(109,225,255,0.92);
+}
+.settings-sub {
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  color: rgba(255,255,255,0.42);
+}
+.settings-group {
+  margin-bottom: 24px;
+  padding: 18px 20px;
+  border-radius: 12px;
+  background: rgba(255,255,255,0.025);
+  border: 1px solid rgba(255,255,255,0.06);
+}
+.settings-group-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.settings-group-title {
+  font-size: 13px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgba(109,225,255,0.78);
+  font-weight: 600;
+}
+.settings-group-hint {
+  font-size: 11px;
+  color: rgba(255,255,255,0.40);
+  letter-spacing: 0.04em;
+}
+.settings-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 18px;
+  padding: 10px 0;
+}
+.settings-row-info {
+  flex: 1;
+  min-width: 0;
+}
+.settings-row-label {
+  font-size: 13px;
+  color: rgba(255,255,255,0.92);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  margin-bottom: 4px;
+}
+.settings-row-desc {
+  font-size: 12px;
+  color: rgba(255,255,255,0.55);
+  line-height: 1.45;
+}
+.settings-row-status {
+  margin-top: 6px;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: rgba(109,225,255,0.78);
+  min-height: 14px;
+}
+.settings-row-status.error  { color: rgba(251,113,133,0.95); }
+.settings-row-status.idle   { color: rgba(255,255,255,0.30); }
+
+/* iOS-style toggle switch */
+.settings-toggle {
+  position: relative;
+  display: inline-block;
+  width: 46px;
+  height: 24px;
+  flex-shrink: 0;
+  margin-top: 4px;
+}
+.settings-toggle input { opacity: 0; width: 0; height: 0; }
+.settings-toggle-slider {
+  position: absolute;
+  cursor: pointer;
+  inset: 0;
+  background: rgba(255,255,255,0.10);
+  border: 1px solid rgba(255,255,255,0.16);
+  border-radius: 999px;
+  transition: background 0.18s ease, border-color 0.18s ease;
+}
+.settings-toggle-slider::before {
+  content: "";
+  position: absolute;
+  height: 18px;
+  width: 18px;
+  left: 2px;
+  bottom: 2px;
+  background: rgba(255,255,255,0.86);
+  border-radius: 50%;
+  transition: transform 0.20s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.settings-toggle input:checked + .settings-toggle-slider {
+  background: rgba(109,225,255,0.32);
+  border-color: rgba(109,225,255,0.55);
+}
+.settings-toggle input:checked + .settings-toggle-slider::before {
+  transform: translateX(22px);
+  background: rgba(109,225,255,0.95);
+}
+.settings-toggle input:disabled + .settings-toggle-slider {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Sub-row (indented child of the main toggle row) */
+.settings-row-sub {
+  margin-left: 0;
+  padding-left: 14px;
+  border-left: 2px solid rgba(109,225,255,0.18);
+  margin-top: 4px;
+}
+
+/* Dropdown + mini-button column for the camera selector */
+.settings-row-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.settings-select {
+  padding: 7px 12px;
+  border-radius: 7px;
+  background: rgba(0,0,0,0.22);
+  border: 1px solid rgba(255,255,255,0.10);
+  color: rgba(255,255,255,0.92);
+  font-family: inherit;
+  font-size: 12px;
+  letter-spacing: 0.01em;
+  outline: none;
+  min-width: 180px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.settings-select:focus,
+.settings-select:hover:not(:disabled) {
+  border-color: rgba(109,225,255,0.45);
+  background: rgba(0,0,0,0.34);
+}
+.settings-select:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+/* Style the option dropdown — most browsers ignore inner option
+   styles, but Qt's WebEngine honours background/color, so this
+   prevents the system-light dropdown popping over G's dark UI. */
+.settings-select option {
+  background: rgb(16, 22, 30);
+  color: rgba(255,255,255,0.90);
+}
+.settings-mini-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+  background: rgba(109,225,255,0.06);
+  border: 1px solid rgba(109,225,255,0.22);
+  color: rgba(109,225,255,0.92);
+  font-size: 14px;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.settings-mini-btn:hover {
+  background: rgba(109,225,255,0.16);
+  border-color: rgba(109,225,255,0.42);
+}
+
+
+/* ── Camera preview widget ─────────────────────────────────── */
+.cam-preview {
+  position: fixed;
+  bottom: 72px;
+  right: 16px;
+  width: 220px;
+  background: rgba(8, 16, 26, 0.92);
+  border: 1px solid rgba(6, 182, 212, 0.25);
+  border-radius: 10px;
+  overflow: hidden;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 8px 32px rgba(0,0,0,0.55), 0 0 0 1px rgba(6,182,212,0.08);
+  z-index: 120;
+  user-select: none;
+}
+.cam-preview-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 8px;
+  background: rgba(6,182,212,0.07);
+  border-bottom: 1px solid rgba(6,182,212,0.15);
+  cursor: grab;
+  gap: 6px;
+}
+.cam-preview-bar:active { cursor: grabbing; }
+.cam-preview-title {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  color: rgba(6,182,212,0.85);
+}
+.cam-preview-dot {
+  width: 6px; height: 6px;
+  border-radius: 50%;
+  background: #596476;
+  transition: background 300ms;
+}
+.cam-preview-dot.active { background: #10b981; box-shadow: 0 0 5px #10b981; }
+.cam-preview-dot.starting { background: #f59e0b; animation: cam-dot-pulse 1s infinite; }
+@keyframes cam-dot-pulse { 0%,100%{opacity:.5} 50%{opacity:1} }
+.cam-preview-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.cam-gesture-label {
+  font-size: 8px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  color: rgba(255,255,255,0.45);
+  min-width: 36px;
+  text-align: right;
+}
+.cam-btn {
+  background: transparent;
+  border: none;
+  color: rgba(255,255,255,0.4);
+  cursor: pointer;
+  padding: 0 3px;
+  font-size: 11px;
+  line-height: 1;
+  border-radius: 3px;
+  transition: color 150ms, background 150ms;
+}
+.cam-btn:hover { color: rgba(255,255,255,0.85); background: rgba(255,255,255,0.08); }
+.cam-preview-body {
+  line-height: 0;
+  overflow: hidden;
+  transition: max-height 200ms ease;
+  max-height: 165px;
+}
+.cam-preview-body.minimized { max-height: 0; }
+.cam-preview-img {
+  width: 100%;
+  display: block;
+  border-radius: 0;
+  object-fit: cover;
+}
+
+/* ── Connections page (login-once web services) ────────────── */
+.connections-list { display: flex; flex-direction: column; gap: 2px; }
+.connections-empty { color: #64748b; font-size: 13px; padding: 18px 4px; }
+.conn-actions { display: flex; align-items: center; flex-shrink: 0; }
+.conn-actions .knowledge-btn { white-space: nowrap; }
+
+.conn-add-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 6px 0; }
+.conn-add-row .knowledge-title-input { flex: 1; min-width: 120px; }
+
+/* ── Admin panel controls (skills / web-skills / MCP) ────────── */
+.vault-card-actions { margin-left: auto; display: inline-flex; gap: 6px; }
+.vault-btn {
+  background: rgba(148,163,184,0.12); color: #cbd5e1;
+  border: 1px solid rgba(148,163,184,0.25); border-radius: 6px;
+  font-size: 11px; padding: 3px 9px; cursor: pointer; white-space: nowrap;
+  transition: background .15s, color .15s;
+}
+.vault-btn:hover { background: rgba(6,182,212,0.18); color: #67e8f9; border-color: rgba(6,182,212,0.4); }
+.vault-btn-del:hover, .vault-btn-delws:hover, .vault-btn-delmcp:hover {
+  background: rgba(239,68,68,0.18); color: #fca5a5; border-color: rgba(239,68,68,0.4);
+}
+/* Code-view modal */
+.g-modal {
+  position: fixed; inset: 0; background: rgba(2,8,12,0.78);
+  display: none; align-items: center; justify-content: center; z-index: 9999;
+  backdrop-filter: blur(3px);
+}
+.g-modal.open { display: flex; }
+.g-modal-box {
+  width: min(860px, 92vw); max-height: 84vh; display: flex; flex-direction: column;
+  background: #0b141a; border: 1px solid rgba(6,182,212,0.3); border-radius: 12px;
+  overflow: hidden; box-shadow: 0 20px 60px rgba(0,0,0,0.6);
+}
+.g-modal-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 12px 16px; border-bottom: 1px solid rgba(148,163,184,0.15);
+  font-family: ui-monospace, monospace; color: #67e8f9; font-size: 13px;
+}
+.g-modal-head button {
+  background: none; border: none; color: #94a3b8; font-size: 16px; cursor: pointer;
+}
+#g-modal-code {
+  margin: 0; padding: 16px; overflow: auto; font-family: ui-monospace, monospace;
+  font-size: 12px; line-height: 1.5; color: #cbd5e1; white-space: pre;
+}
+
+/* ── Swarm page ──────────────────────────────────────────────── */
+.swarm-modes { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 18px; }
+@media (max-width: 760px){ .swarm-modes{ grid-template-columns: 1fr; } }
+.swarm-mode-card {
+  background: linear-gradient(160deg, rgba(6,182,212,0.08), rgba(15,23,42,0.4));
+  border: 1px solid rgba(6,182,212,0.22); border-radius: 14px; padding: 18px 20px;
+}
+.swarm-mode-icon { font-size: 26px; }
+.swarm-mode-title { font-size: 16px; font-weight: 700; color: #e2e8f0; margin: 8px 0 6px; }
+.swarm-mode-desc { font-size: 13px; color: #94a3b8; line-height: 1.55; }
+.swarm-mode-hint { font-size: 11px; color: #475569; margin-top: 10px; font-family: ui-monospace, monospace; }
+.swarm-feed { display: flex; flex-direction: column; gap: 8px; max-height: 46vh; overflow-y: auto; }
+.swarm-feed-row {
+  background: rgba(15,23,42,0.5); border-left: 2px solid #06b6d4;
+  border-radius: 8px; padding: 9px 12px;
+}
+.swarm-feed-tag { font-size: 11px; font-weight: 700; color: #67e8f9; margin-right: 8px; }
+.swarm-feed-agent { font-size: 11px; color: #a5b4fc; }
+.swarm-feed-body { font-size: 12.5px; color: #cbd5e1; margin-top: 4px; line-height: 1.45; }
+
+/* ── Home command-center dashboard ───────────────────────────── */
+.dash { padding: 26px 30px; max-width: 1100px; margin: 0 auto; }
+.dash-hero { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 22px; }
+.dash-hero-title { font-size: 34px; font-weight: 800; color: #e2e8f0; letter-spacing: -0.5px; display: flex; align-items: center; gap: 12px; }
+.dash-hero-dot { width: 11px; height: 11px; border-radius: 50%; background: #10b981; box-shadow: 0 0 12px #10b981; display: inline-block; }
+.dash-hero-sub { color: #64748b; font-size: 13px; margin-top: 4px; }
+.dash-hero-right { display: flex; gap: 8px; flex-wrap: wrap; }
+.dash-flag { font-size: 11px; padding: 4px 10px; border-radius: 999px; font-weight: 600; border: 1px solid transparent; }
+.dash-flag-on { background: rgba(16,185,129,0.15); color: #6ee7b7; border-color: rgba(16,185,129,0.35); }
+.dash-flag-off { background: rgba(100,116,139,0.12); color: #94a3b8; border-color: rgba(100,116,139,0.25); }
+.dash-flag-neutral { background: rgba(6,182,212,0.12); color: #67e8f9; border-color: rgba(6,182,212,0.3); }
+.dash-stats { display: grid; grid-template-columns: repeat(7, 1fr); gap: 12px; margin-bottom: 22px; }
+@media (max-width: 900px){ .dash-stats{ grid-template-columns: repeat(3,1fr); } }
+.dash-stat { background: linear-gradient(160deg, rgba(15,23,42,0.6), rgba(2,8,12,0.4)); border: 1px solid rgba(148,163,184,0.14); border-radius: 14px; padding: 16px 12px; text-align: center; transition: transform .15s, border-color .15s; }
+.dash-stat:hover { transform: translateY(-2px); border-color: rgba(6,182,212,0.4); }
+.dash-stat-num { font-size: 26px; font-weight: 800; line-height: 1; }
+.dash-stat-label { font-size: 11px; color: #94a3b8; margin-top: 6px; }
+.dash-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 22px; }
+@media (max-width: 760px){ .dash-grid{ grid-template-columns: 1fr; } }
+.dash-card { background: rgba(15,23,42,0.45); border: 1px solid rgba(148,163,184,0.14); border-radius: 14px; padding: 16px 18px; }
+.dash-card-head { font-size: 12px; font-weight: 700; color: #67e8f9; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 12px; }
+.dash-health-row { display: flex; align-items: center; gap: 9px; padding: 6px 0; font-size: 13px; color: #cbd5e1; }
+.dash-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+.dash-health-n { margin-left: auto; color: #64748b; font-size: 12px; }
+.dash-runs { list-style: none; margin: 0; padding: 0; }
+.dash-run { display: flex; align-items: center; gap: 10px; padding: 7px 0; font-size: 13px; border-bottom: 1px solid rgba(148,163,184,0.08); }
+.dash-run-goal { color: #cbd5e1; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dash-run-status { font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 999px; text-transform: uppercase; }
+.dash-run-success, .dash-run-completed { background: rgba(16,185,129,0.15); color: #6ee7b7; }
+.dash-run-incomplete, .dash-run-failure { background: rgba(245,158,11,0.15); color: #fcd34d; }
+.dash-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.dash-act { background: rgba(6,182,212,0.1); border: 1px solid rgba(6,182,212,0.28); color: #cbd5e1; border-radius: 10px; padding: 11px 18px; font-size: 13px; cursor: pointer; transition: background .15s, transform .12s; }
+.dash-act:hover { background: rgba(6,182,212,0.22); color: #e2e8f0; transform: translateY(-2px); }
+
+/* ── Chat top bar + New Chat button ──────────────────────────── */
+.chat-topbar { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 18px; position: relative; }
+.new-chat-btn {
+  background: rgba(6,182,212,0.12); color: #67e8f9;
+  border: 1px solid rgba(6,182,212,0.3); border-radius: 999px;
+  font-size: 11px; font-weight: 600; padding: 5px 14px; cursor: pointer;
+  transition: background .15s, transform .12s; white-space: nowrap;
+}
+.new-chat-btn:hover { background: rgba(6,182,212,0.24); color: #a5f3fc; transform: translateY(-1px); }
+
+/* ── Stop button ─────────────────────────────────────────────── */
+.stop-btn {
+  background: rgba(239,68,68,0.16); color: #fca5a5;
+  border: 1px solid rgba(239,68,68,0.4); cursor: pointer;
+  transition: background .15s, transform .12s;
+}
+.stop-btn:hover { background: rgba(239,68,68,0.3); color: #fecaca; transform: translateY(-1px); }
+
+/* ── Fix [hidden] being overridden by utility display classes ── */
+[hidden] { display: none !important; }
+
+/* ── Recent chats menu ───────────────────────────────────────── */
+.chat-topbar { position: relative; }
+.recent-menu {
+  position: absolute; top: 42px; left: 50%; transform: translateX(-50%);
+  width: 320px; max-height: 50vh; overflow-y: auto; z-index: 50;
+  background: #0b141a; border: 1px solid rgba(6,182,212,0.3);
+  border-radius: 12px; padding: 6px; box-shadow: 0 16px 48px rgba(0,0,0,0.55);
+}
+.recent-empty { color: #64748b; font-size: 12px; padding: 14px; text-align: center; }
+.recent-item {
+  display: flex; align-items: center; gap: 8px; padding: 9px 11px;
+  border-radius: 8px; cursor: pointer; transition: background .12s;
+}
+.recent-item:hover { background: rgba(6,182,212,0.12); }
+.recent-title { flex: 1; color: #cbd5e1; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recent-del { background: none; border: none; color: #64748b; cursor: pointer; font-size: 12px; }
+.recent-del:hover { color: #fca5a5; }

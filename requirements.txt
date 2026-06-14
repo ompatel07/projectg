@@ -1,0 +1,39 @@
+# Project G — Python dependencies
+# Verified working on Python 3.13 (Windows). Install with:
+#     python -m pip install -r requirements.txt
+#     python -m playwright install chromium
+#
+# External (not pip): cua-driver (screen control). Install once with:
+#     irm https://raw.githubusercontent.com/trycua/cua/main/libs/cua-driver/scripts/install.ps1 | iex
+# Also needs Node.js on PATH for the npx-based MCP servers (Firecrawl, Playwright MCP).
+
+# ── GUI shell ──
+PyQt6
+PyQt6-WebEngine
+
+# ── LLM backends / APIs ──
+boto3            # Amazon Bedrock (active brain backend)
+openai           # OpenAI-compat client (OpenRouter/Together) + embeddings
+groq             # Whisper STT
+google-genai     # optional Gemini fallback path
+python-dotenv
+
+# ── Voice I/O ──
+sounddevice
+scipy
+numpy
+pygame
+
+# ── Vision / hands-eyes control ──
+mediapipe                 # hand landmarker (pulls opencv-contrib-python -> cv2)
+pyautogui
+pynput
+mss
+pillow
+
+# ── Agentic / tools ──
+mcp                       # Model Context Protocol client
+playwright                # browser automation
+sqlite-vec                # knowledge RAG vector store
+pypdf                     # knowledge ingest (PDF)
+requests

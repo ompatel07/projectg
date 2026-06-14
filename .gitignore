@@ -1,0 +1,61 @@
+# ── Secrets (NEVER commit) ───────────────────────────
+.env
+.env.local
+apis.txt
+*.pem
+*.key
+*credentials*
+*secret*
+
+# ── Python ───────────────────────────────────────────
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+.venv/
+venv/
+env/
+
+# ── Personal data / runtime state ────────────────────
+g_workspace/
+g_memory/
+logs/
+session_*.log
+_vendor_*/
+e_drive_data/
+generated_images/
+knowledge/
+*.db
+
+# ── Large model binaries / vendored runtimes ─────────
+*.onnx
+*.bin
+*.ort
+*.vrm
+*.task
+*.dll
+*.zip
+piper_windows_amd64/
+ui/models/
+
+# ── Dev scratch (screenshots, throwaway tests) ───────
+_*.png
+*_shot.png
+_*.py
+
+# ── IDE / OS ─────────────────────────────────────────
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# Runtime / local tooling
+.playwright-mcp/
+.claude/
+overlay_settings.json
